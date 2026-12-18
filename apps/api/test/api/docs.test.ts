@@ -18,6 +18,13 @@ describe("documentação da API", () => {
     );
   });
 
+  test("GET / redireciona para a documentação", async () => {
+    const response = await app.request("/");
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/docs");
+  });
+
   test("GET /docs serve a página do Scalar", async () => {
     const response = await app.request("/docs");
 

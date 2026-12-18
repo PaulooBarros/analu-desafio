@@ -32,6 +32,8 @@ export function createApp(deps: AppDependencies) {
     },
   });
   app.get("/docs", Scalar({ url: "/openapi.json", pageTitle: "API da agenda" }));
+  // Quem abre só http://localhost:3333 cai na documentação, em vez de um 404.
+  app.get("/", (c) => c.redirect("/docs"));
 
   // Erro inesperado: registra no log e responde 500 sem vazar detalhes internos.
   app.onError((error, c) => {
