@@ -314,3 +314,102 @@ Código em `apps/api/src/db/` e migrations SQL em `apps/api/drizzle/`.
 | `drizzle-kit`           | api  | gera migrations SQL a partir do schema (só em dev) |
 | `postgres`              | api  | driver PostgreSQL (postgres.js)                    |
 | `luxon`, `@types/luxon` | api  | datas do seed no fuso da clínica e o `systemClock` |
+
+---
+
+## Etapa B3 — API HTTP e OpenAPI
+
+Código em `apps/api/src/`: `routes/` (HTTP), `domain/agenda.ts` (casos de uso) e
+`db/queries.ts` (SQL e conversão para os tipos do domínio).
+
+### Rotas
+
+| Método e caminho                      | Resposta                                                                                 |
+| ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `GET /professionals/:id/availability` | `?from&to` (datas da clínica, até 62 dias) e `serviceId` opcional → `{ timezone, days }` |
+| `POST /appointments`                  | 201 consulta criada · 409 `SLOT_TAKEN` · 422 `SLOT_UNAVAILABLE` · 404 · 400              |
+| `DELETE /appointments/:id`            | 200 consulta cancelada (idempotente) · 404 · 400 (id não é uuid)                         |
+| `GET /appointments`                   | `?from&to` (instantes com fuso, `[from, to)`) e `professionalId` opcional                |
+| `GET /docs` · `GET /openapi.json`     | página do Scalar · especificação OpenAPI 3.1 gerada dos schemas Zod                      |
+
+### Três camadas, cada uma com um trabalho
+
+- **Rotas** (`routes/`): validam com Zod, chamam o caso de uso e traduzem o resultado em status
+  HTTP. Nenhuma regra de negócio.
+- **Casos de uso** (`domain/agenda.ts`): buscam os dados, chamam as regras puras do `shared`
+  (`checkSlot`, `getAvailability`) e gravam. Devolvem `{ ok: true, ... }` ou `{ ok: false, error }`
+  e não sabem nada de HTTP.
+- **Queries** (`db/queries.ts`): SQL com Drizzle e conversão da linha do banco para o tipo do
+  domínio (`time` "08:00:00" → "08:00", `timestamptz` → ISO UTC, expediente agrupado por dia).
+- **Descartado:** regras nas rotas (difícil de testar e de reaproveitar) e uma camada de
+  "repositório" com interfaces (abstração sem uso hoje).
+
+### Horário ocupado é 409; as outras recusas, 422
+
+- **O quê:** o `checkSlot` agora devolve `code` além de `reason`. A rota responde
+  **409 `{ error: "SLOT_TAKEN", reason: "horário já ocupado" }`** quando o código é `SLOT_TAKEN`
+  e **422 `{ error: "SLOT_UNAVAILABLE", reason }`** para antecedência, horizonte, expediente e
+  bloqueio.
+- **Por quê:** o enunciado da B3 pede 422 para toda recusa do domínio, e o da B4 pede 409 quando
+  o banco recusa por conflito. Seguindo os dois ao pé da letra, a mesma situação ("já tem
+  consulta nesse horário") daria 422 ou 409 dependendo de quem chegou primeiro por milissegundos.
+  Com a escolha acima, o cliente trata conflito sempre do mesmo jeito.
+- **Por que `code`:** a rota escolhe o status pelo código, sem comparar o texto da mensagem (que
+  pode mudar).
+- **Descartado:** 422 para tudo (inconsistente com a B4) e comparar `reason === "horário já ocupado"`.
+
+### Validação de entrada
+
+- `from`/`to` da disponibilidade: datas reais (`2027-02-30` é recusado), `to >= from` e no máximo
+  **62 dias** (protege o servidor de pedidos enormes; cobre o horizonte de 60 dias).
+- `startsAt` da marcação **precisa ter fuso** (`Z` ou `-03:00`): `2027-02-03T09:00` sem fuso é
+  ambíguo e é recusado com 400.
+- `patientName` é aparado (`trim`) e não pode ficar vazio.
+- Erro de validação: **400 `{ error: "VALIDATION_ERROR", issues: [{ path, message }] }`**, num
+  `defaultHook` comum a todos os roteadores.
+- Erro inesperado: 500 `{ error: "INTERNAL_ERROR" }`, com o detalhe só no log.
+
+### Datas na listagem x na disponibilidade
+
+- **Disponibilidade** recebe **datas** (`2027-02-03`): "dia" é um conceito da clínica, e a rota
+  sabe a clínica pelo profissional.
+- **Listagem** recebe **instantes com fuso** (`2027-02-03T00:00:00-03:00`), semiabertos
+  `[from, to)`: sem `professionalId` não há uma clínica para interpretar uma data, e o front já
+  calcula o início e o fim da semana no fuso da clínica.
+- Consultas saem com instantes em **UTC** (`...Z`), como o banco guarda; slots da
+  disponibilidade saem com o **offset da clínica**, como o motor gera.
+
+### Marcação
+
+- A consulta nasce **pendente** (`pending`, "aguardando confirmação").
+- O fim é calculado pela duração do serviço (`startsAt + durationMinutes`).
+- O caso de uso busca só as consultas que tocam o horário pedido e chama o `checkSlot`. A
+  garantia contra duas marcações simultâneas é a constraint do banco (etapa B4).
+
+### Cancelamento
+
+- `DELETE` não apaga: muda o status para `cancelled`. Cancelar de novo devolve 200 com a mesma
+  consulta (idempotente), porque o resultado desejado ("está cancelada") já vale.
+- **Limitação conhecida:** a API não impede cancelar uma consulta já realizada (`done`). A regra
+  "Cancelar só se não for `done`" é do menu do front (etapa F1); quando ela existir no `shared`,
+  pode ser aplicada aqui também.
+
+### OpenAPI e docs
+
+- `@hono/zod-openapi`: o mesmo schema Zod valida a entrada e gera o OpenAPI. Não há documentação
+  escrita à mão que possa ficar desatualizada.
+- Scalar em `/docs` lê o `/openapi.json` e permite testar as rotas pelo navegador.
+
+### Testes
+
+- 35 testes novos de integração (`test/api/`) contra o banco de teste, chamando o app com
+  `app.request()` e um relógio fixo (seg 01/02/2027 07:00 em São Paulo). Cobrem: marcar → o slot
+  some; cancelar → volta; duração do serviço; os 4 motivos de 422; 409; 404; payloads e queries
+  inválidos → 400; idempotência do cancelamento; listagem com filtro e ordem; docs.
+- Verificado também com o servidor de verdade e os dados do seed.
+
+| Dependência                  | Onde | Por quê                                                 |
+| ---------------------------- | ---- | ------------------------------------------------------- |
+| `@hono/zod-openapi`, `zod`   | api  | validação das rotas e OpenAPI gerado dos mesmos schemas |
+| `@scalar/hono-api-reference` | api  | página de documentação interativa em `/docs`            |
+| `@analu/shared`              | api  | tipos e regras puras (motor de disponibilidade)         |

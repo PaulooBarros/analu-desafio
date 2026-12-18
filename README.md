@@ -40,6 +40,28 @@ bun run db:reset     # apaga as tabelas, migra e faz o seed (banco do zero)
 bun run db:generate  # gera migration nova depois de mudar src/db/schema.ts
 ```
 
+## API
+
+Documentação interativa (Scalar) em **http://localhost:3333/docs** — dá para testar as rotas
+pelo navegador. Especificação OpenAPI em `/openapi.json`.
+
+| Rota                                  | O que faz                                                                     |
+| ------------------------------------- | ----------------------------------------------------------------------------- |
+| `GET /professionals/:id/availability` | horários livres por dia (`?from=2027-02-03&to=2027-02-05&serviceId=consulta`) |
+| `POST /appointments`                  | marca: 201, ou 409 (horário ocupado) / 422 (indisponível) com o motivo        |
+| `DELETE /appointments/:id`            | cancela (não apaga; cancelar de novo devolve 200)                             |
+| `GET /appointments`                   | lista por período (`?from=...T00:00:00-03:00&to=...&professionalId=`)         |
+
+Exemplos com os dados do seed (`prof-helena`, `prof-rafael`; serviços `consulta`, `retorno`,
+`procedimento`):
+
+```bash
+curl "http://localhost:3333/professionals/prof-helena/availability?from=2027-01-04&to=2027-01-08"
+
+curl -X POST http://localhost:3333/appointments -H "content-type: application/json" \
+  -d '{"professionalId":"prof-helena","serviceId":"consulta","patientName":"Paciente Teste","startsAt":"2027-01-05T09:00:00-03:00"}'
+```
+
 ## Testes e qualidade
 
 ```bash
