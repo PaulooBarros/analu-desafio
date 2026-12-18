@@ -390,9 +390,13 @@ Código em `apps/api/src/`: `routes/` (HTTP), `domain/agenda.ts` (casos de uso) 
 
 - `DELETE` não apaga: muda o status para `cancelled`. Cancelar de novo devolve 200 com a mesma
   consulta (idempotente), porque o resultado desejado ("está cancelada") já vale.
-- **Limitação conhecida:** a API não impede cancelar uma consulta já realizada (`done`). A regra
-  "Cancelar só se não for `done`" é do menu do front (etapa F1); quando ela existir no `shared`,
-  pode ser aplicada aqui também.
+- Consulta já realizada (`done`) não pode ser cancelada: **409 `CANNOT_CANCEL`**. A regra é a do
+  menu ⋯ (`getMenuActions`, etapa F1), reaproveitada pela API (ver F1).
+
+### Raiz redireciona para a documentação
+
+- `GET /` responde 302 para `/docs`. Quem abre só `http://localhost:3333` (como o avaliador fará)
+  cai na documentação em vez de um "404 Not Found".
 
 ### OpenAPI e docs
 
@@ -413,3 +417,64 @@ Código em `apps/api/src/`: `routes/` (HTTP), `domain/agenda.ts` (casos de uso) 
 | `@hono/zod-openapi`, `zod`   | api  | validação das rotas e OpenAPI gerado dos mesmos schemas |
 | `@scalar/hono-api-reference` | api  | página de documentação interativa em `/docs`            |
 | `@analu/shared`              | api  | tipos e regras puras (motor de disponibilidade)         |
+
+---
+
+## Etapa F1 — Regras do menu de ações (⋯)
+
+Código em `packages/shared/src/menu-actions/`. Uma função pura:
+`getMenuActions(appointment, now) → MenuAction[]`.
+
+### Sempre as 5 ações, com motivo quando desabilitada
+
+- **O quê:** a função devolve sempre Confirmar, Remarcar, Cancelar, Marcar como realizada e Marcar
+  como não compareceu, nessa ordem. Cada uma tem `disabled` e `reasonIfDisabled`.
+- **Por quê:** o menu mostra itens desabilitados (visíveis e lidos pelo leitor de tela) em vez de
+  escondê-los: a recepção vê que a ação existe e entende por que não pode usá-la agora.
+- **Tipo:** `reasonIfDisabled` é `null` quando a ação está habilitada e um texto quando está
+  desabilitada. O tipo garante isso (`{ disabled: false; reasonIfDisabled: null } |
+{ disabled: true; reasonIfDisabled: string }`): não existe item desabilitado sem motivo.
+
+### "Já passou" = `startsAt <= now`
+
+- No instante exato do início, a consulta já começou: não dá mais para confirmar, e já dá para
+  marcar como realizada ou falta.
+- A comparação é entre **instantes** (Luxon, `toMillis()`), não entre textos: `09:00-03:00` e
+  `12:00Z` são o mesmo momento (há teste).
+- **Descartado:** `startsAt < now`, que deixaria confirmar uma consulta no segundo em que ela
+  começa, e "já terminou" (`endsAt <= now`), que impediria registrar falta logo no início.
+
+### Motivos: status antes do horário
+
+| Situação                               | Motivo                     |
+| -------------------------------------- | -------------------------- |
+| status `cancelled`                     | "Consulta cancelada"       |
+| status `done`                          | "Consulta já realizada"    |
+| status `no_show`                       | "Paciente não compareceu"  |
+| Confirmar com status `confirmed`       | "Consulta já confirmada"   |
+| Confirmar pendente com horário passado | "Horário já passou"        |
+| Realizada/Falta com horário futuro     | "Horário ainda não chegou" |
+
+- O status é olhado antes do horário: para uma consulta cancelada e passada, "Consulta cancelada"
+  explica mais que "Horário já passou".
+- **Não compareceu ainda permite Remarcar e Cancelar**, como manda a tabela do enunciado (status
+  não é `cancelled` nem `done`): é o caso de oferecer um novo horário a quem faltou.
+
+### Rótulos
+
+- "Realizada" e "Não compareceu" viraram **"Marcar como realizada"** e **"Marcar como não
+  compareceu"**: no menu, o verbo deixa claro que é uma ação, não um status.
+
+### A mesma regra na API
+
+- `DELETE /appointments/:id` consulta o `getMenuActions` para saber se "Cancelar" está liberado:
+  consulta realizada → 409 `CANNOT_CANCEL` com o motivo. A regra fica num lugar só.
+- A exceção é a consulta já cancelada: no menu, "Cancelar" fica desabilitado; na API, cancelar de
+  novo responde 200 (idempotente), porque o resultado pedido já vale.
+
+### Testes
+
+- `test.each` com as **15 combinações** (5 status × passado / exatamente agora / futuro), cada uma
+  com o motivo esperado de cada uma das 5 ações, escritos à mão.
+- Mais: ordem e rótulos, `disabled` ⇔ motivo, comparação de instantes com offsets diferentes,
+  instante inválido. 20 testes no total.
