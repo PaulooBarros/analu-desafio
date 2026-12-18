@@ -55,12 +55,11 @@ export async function insertFixtures() {
     { id: "procedimento", name: "Procedimento", durationMinutes: 60 },
   ]);
 
-  await testDb
-    .insert(blocks)
-    .values({
-      clinicId: "clinica-teste",
-      fromDate: "2027-02-15",
-      toDate: "2027-02-17",
-      reason: "Carnaval",
-    });
+  const carnaval = {
+    clinicId: "clinica-teste",
+    fromDate: "2027-02-15",
+    toDate: "2027-02-17",
+    reason: "Carnaval",
+  };
+  await testDb.insert(blocks).values(carnaval);
 }
