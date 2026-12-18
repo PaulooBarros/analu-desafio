@@ -1,5 +1,4 @@
 # Roda em todo push (qualquer branch) e em pull requests.
-# O Postgres entra aqui como "service" quando existirem testes de integração da API (etapa B3).
 name: CI
 
 on:
@@ -14,6 +13,24 @@ jobs:
   checks:
     name: lint + typecheck + testes
     runs-on: ubuntu-latest
+
+    # Postgres para os testes de integração da API (mesma imagem e credenciais do docker-compose).
+    # Os testes criam e recriam sozinhos o banco analu_test.
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: analu
+          POSTGRES_PASSWORD: analu
+          POSTGRES_DB: analu
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U analu -d analu"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+
     steps:
       - uses: actions/checkout@v4
 

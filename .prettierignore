@@ -4,6 +4,8 @@ bun.lock
 dist/
 coverage/
 next-env.d.ts
+# Gerados pelo drizzle-kit
+apps/api/drizzle/meta/
 # Documentos de trabalho escritos à mão: não reformatar
 CLAUDE.md
 PROMPTS.md
