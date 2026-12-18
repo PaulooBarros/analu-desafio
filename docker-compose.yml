@@ -1,0 +1,22 @@
+# Banco de desenvolvimento. Credenciais fictícias, só para rodar localmente.
+# Subir: docker compose up -d db
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: analu
+      POSTGRES_PASSWORD: analu
+      POSTGRES_DB: analu
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # Os outros serviços (e o CI) podem esperar o banco ficar "healthy" antes de começar.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U analu -d analu"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  db-data:
