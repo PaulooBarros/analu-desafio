@@ -1,3 +1,3 @@
-// Ponto de entrada do pacote compartilhado.
-// Tipos, schemas e regras puras (disponibilidade, menu ⋯) entram aqui nas próximas etapas.
-export {};
+// Ponto de entrada do pacote compartilhado: tipos do domínio e regras puras.
+export * from "./types";
+export * from "./availability";
