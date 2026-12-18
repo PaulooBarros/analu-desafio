@@ -17,8 +17,13 @@ export function localDateOf(instant: string, zone: string): string {
 
 /** Segunda-feira (YYYY-MM-DD) da semana em que o instante cai, no fuso da clínica. */
 export function weekStartOf(instant: string, zone: string): string {
+  return mondayOf(localDateOf(instant, zone));
+}
+
+/** Segunda-feira da semana da data. */
+export function mondayOf(date: string): string {
   // No Luxon a semana começa na segunda (padrão ISO), como na agenda.
-  return calendarDate(localDateOf(instant, zone)).startOf("week").toISODate();
+  return calendarDate(date).startOf("week").toISODate();
 }
 
 /** Os 7 dias da semana, de segunda a domingo. */

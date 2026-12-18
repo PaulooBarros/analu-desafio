@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { addWeeks, daysOfWeek, localDateOf, weekStartOf } from "./week";
+import { addWeeks, daysOfWeek, localDateOf, mondayOf, weekStartOf } from "./week";
 
 const SAO_PAULO = "America/Sao_Paulo"; // UTC-3
 const MANAUS = "America/Manaus"; // UTC-4
@@ -34,6 +34,14 @@ describe("weekStartOf", () => {
     // 03:30 UTC de segunda: 00:30 de segunda em São Paulo, 23:30 de domingo em Manaus.
     expect(weekStartOf("2027-02-08T03:30:00Z", SAO_PAULO)).toBe("2027-02-08");
     expect(weekStartOf("2027-02-08T03:30:00Z", MANAUS)).toBe("2027-02-01");
+  });
+});
+
+describe("mondayOf", () => {
+  test("devolve a segunda-feira da semana da data", () => {
+    expect(mondayOf("2027-02-01")).toBe("2027-02-01");
+    expect(mondayOf("2027-02-03")).toBe("2027-02-01");
+    expect(mondayOf("2027-02-07")).toBe("2027-02-01");
   });
 });
 

@@ -1,0 +1,248 @@
+import type { Appointment } from "@analu/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { DateTime } from "luxon";
+import { describe, expect, test, vi } from "vitest";
+import { AgendaScreen } from "./agenda-screen";
+import type { AgendaApi } from "./use-agenda-data";
+
+// qua 03/02/2027 12:00 em São Paulo.
+const NOW = "2027-02-03T15:00:00Z";
+
+const PROFESSIONALS = [
+  { id: "prof-helena", name: "Dra. Helena Fictícia" },
+  { id: "prof-rafael", name: "Dr. Rafael Fictício" },
+];
+const SERVICES = [
+  { id: "consulta", name: "Consulta", durationMinutes: 30 },
+  { id: "retorno", name: "Retorno", durationMinutes: 15 },
+];
+
+/** Consulta de 30 min; `start` é a hora local de São Paulo, para o teste ficar legível. */
+function appointment({
+  start,
+  ...overrides
+}: Partial<Appointment> & { id: string; patientName: string; start: string }): Appointment {
+  const startsAt = DateTime.fromISO(`${start}:00-03:00`, { setZone: true });
+  return {
+    professionalId: "prof-helena",
+    serviceId: "consulta",
+    status: "pending",
+    isOverride: false,
+    startsAt: startsAt.toISO()!,
+    endsAt: startsAt.plus({ minutes: 30 }).toISO()!,
+    ...overrides,
+  };
+}
+
+/** O que a "API" devolve para cada semana (chave = segunda-feira). */
+const APPOINTMENTS_BY_WEEK: Record<string, Appointment[]> = {
+  "2027-02-01": [
+    appointment({
+      id: "bruno",
+      patientName: "Bruno Dias",
+      start: "2027-02-01T09:00",
+      status: "done",
+    }),
+    appointment({
+      id: "ana",
+      patientName: "Ana Rocha",
+      start: "2027-02-03T14:00",
+      status: "cancelled",
+    }),
+    appointment({
+      id: "joao",
+      patientName: "João Souza",
+      start: "2027-02-03T09:00",
+      status: "confirmed",
+    }),
+    appointment({
+      id: "natalia",
+      patientName: "Natália Lima",
+      start: "2027-02-03T10:00",
+      professionalId: "prof-rafael",
+      serviceId: "retorno",
+    }),
+  ],
+  "2027-02-08": [
+    appointment({ id: "carla", patientName: "Carla Nunes", start: "2027-02-08T09:00" }),
+  ],
+};
+
+function createStubApi() {
+  return {
+    listAppointments: vi.fn(async ({ weekStart }: { weekStart: string }) => {
+      return APPOINTMENTS_BY_WEEK[weekStart] ?? [];
+    }),
+    listProfessionals: vi.fn(async () => PROFESSIONALS),
+    listServices: vi.fn(async () => SERVICES),
+  } satisfies AgendaApi;
+}
+
+function renderAgenda(api = createStubApi()) {
+  // retry: false: no teste, uma falha aparece na hora, sem novas tentativas automáticas.
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <AgendaScreen api={api} now={() => NOW} />
+    </QueryClientProvider>,
+  );
+  return { api, user };
+}
+
+const dayButton = (name: RegExp) => screen.getByRole("button", { name });
+
+describe("AgendaScreen", () => {
+  test("mostra o carregamento e depois as consultas de hoje, em ordem de horário", async () => {
+    renderAgenda();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Carregando consultas");
+
+    const items = await screen.findAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent(
+      /09:00.*João Souza.*Consulta.*Dra\. Helena Fictícia.*Confirmada/,
+    );
+    expect(items[1]).toHaveTextContent(
+      /10:00.*Natália Lima.*Retorno.*Dr\. Rafael Fictício.*Aguardando confirmação/,
+    );
+    expect(items[2]).toHaveTextContent(/14:00.*Ana Rocha.*Cancelada/);
+    expect(
+      within(items[0]!).getByRole("button", { name: "Ações da consulta de João Souza às 09:00" }),
+    ).toBeInTheDocument();
+  });
+
+  test("hoje começa selecionado e marcado como o dia atual", async () => {
+    renderAgenda();
+    await screen.findByText("João Souza");
+
+    const today = dayButton(/quarta-feira, 3 de fevereiro/);
+    expect(today).toHaveAttribute("aria-pressed", "true");
+    expect(today).toHaveAttribute("aria-current", "date");
+
+    const monday = dayButton(/segunda-feira, 1 de fevereiro/);
+    expect(monday).toHaveAttribute("aria-pressed", "false");
+    expect(monday).not.toHaveAttribute("aria-current");
+
+    expect(screen.getByRole("heading", { name: "quarta-feira, 3 de fevereiro" })).toBeVisible();
+  });
+
+  test("a faixa mostra quantas consultas cada dia tem", async () => {
+    renderAgenda();
+
+    expect(
+      await screen.findByRole("button", { name: "quarta-feira, 3 de fevereiro, 3 consultas" }),
+    ).toBeInTheDocument();
+    expect(dayButton(/^segunda-feira, 1 de fevereiro, 1 consulta$/)).toBeInTheDocument();
+    expect(dayButton(/^terça-feira, 2 de fevereiro, 0 consultas$/)).toBeInTheDocument();
+  });
+
+  test("clicar num dia seleciona o dia e lista as consultas dele", async () => {
+    const { user } = renderAgenda();
+    await screen.findByText("João Souza");
+
+    await user.click(dayButton(/segunda-feira, 1 de fevereiro/));
+
+    expect(dayButton(/segunda-feira, 1 de fevereiro/)).toHaveAttribute("aria-pressed", "true");
+    expect(dayButton(/quarta-feira, 3 de fevereiro/)).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("heading", { name: "segunda-feira, 1 de fevereiro" })).toBeVisible();
+    expect(screen.getByText("Bruno Dias")).toBeInTheDocument();
+    expect(screen.queryByText("João Souza")).not.toBeInTheDocument();
+  });
+
+  test("dia sem consultas mostra o estado vazio", async () => {
+    const { user } = renderAgenda();
+    await screen.findByText("João Souza");
+
+    await user.click(dayButton(/terça-feira, 2 de fevereiro/));
+
+    expect(screen.getByText("Nenhuma consulta neste dia")).toBeInTheDocument();
+  });
+
+  test("navega entre as semanas mantendo o dia da semana e volta para hoje", async () => {
+    const { api, user } = renderAgenda();
+    expect(screen.getByText("1 a 7 de fevereiro de 2027")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Próxima semana" }));
+
+    expect(screen.getByText("8 a 14 de fevereiro de 2027")).toBeInTheDocument();
+    expect(api.listAppointments).toHaveBeenLastCalledWith({ weekStart: "2027-02-08" });
+    expect(screen.getByRole("heading", { name: "quarta-feira, 10 de fevereiro" })).toBeVisible();
+    expect(await screen.findByText("Nenhuma consulta neste dia")).toBeInTheDocument();
+
+    await user.click(dayButton(/segunda-feira, 8 de fevereiro/));
+    expect(screen.getByText("Carla Nunes")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Semana anterior" }));
+    await user.click(screen.getByRole("button", { name: "Semana anterior" }));
+    expect(screen.getByText("25 a 31 de janeiro de 2027")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Hoje" }));
+    expect(screen.getByText("1 a 7 de fevereiro de 2027")).toBeInTheDocument();
+    expect(dayButton(/quarta-feira, 3 de fevereiro/)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("o filtro de profissional muda a contagem dos dias e a lista", async () => {
+    const { user } = renderAgenda();
+    await screen.findByRole("option", { name: "Dr. Rafael Fictício" });
+
+    await user.selectOptions(screen.getByLabelText("Profissional"), "Dr. Rafael Fictício");
+
+    expect(dayButton(/quarta-feira, 3 de fevereiro, 1 consulta$/)).toBeInTheDocument();
+    expect(dayButton(/segunda-feira, 1 de fevereiro, 0 consultas$/)).toBeInTheDocument();
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent("Natália Lima");
+  });
+
+  test("o filtro de status muda a contagem dos dias e a lista", async () => {
+    const { user } = renderAgenda();
+    await screen.findByText("João Souza");
+
+    await user.selectOptions(screen.getByLabelText("Status"), "Canceladas");
+
+    expect(dayButton(/quarta-feira, 3 de fevereiro, 1 consulta$/)).toBeInTheDocument();
+    expect(dayButton(/segunda-feira, 1 de fevereiro, 0 consultas$/)).toBeInTheDocument();
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent("Ana Rocha");
+  });
+
+  test("a busca acha o paciente ignorando acento e caixa, sem mudar a contagem dos dias", async () => {
+    const { user } = renderAgenda();
+    await screen.findByText("João Souza");
+
+    await user.type(screen.getByLabelText("Buscar paciente no dia"), "JOAO");
+
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent("João Souza");
+    expect(dayButton(/quarta-feira, 3 de fevereiro, 3 consultas$/)).toBeInTheDocument();
+  });
+
+  test("busca sem resultado avisa que não achou ninguém", async () => {
+    const { user } = renderAgenda();
+    await screen.findByText("João Souza");
+
+    await user.type(screen.getByLabelText("Buscar paciente no dia"), "zzz");
+
+    expect(screen.getByText("Nenhum paciente encontrado para “zzz” neste dia")).toBeInTheDocument();
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  test("se a agenda não carregar, mostra o erro e tenta de novo", async () => {
+    const api = createStubApi();
+    api.listAppointments.mockRejectedValueOnce(new Error("Falha simulada"));
+    const { user } = renderAgenda(api);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Não foi possível carregar a agenda");
+
+    await user.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
+
+    expect(await screen.findByText("João Souza")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});

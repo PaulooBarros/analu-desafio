@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   formatAppointmentCount,
   formatDayName,
+  formatDayOfMonth,
   formatTime,
   formatWeekRange,
   formatWeekdayShort,
@@ -39,6 +40,13 @@ describe("formatWeekdayShort", () => {
   test("abreviação de três letras, sem ponto", () => {
     expect(formatWeekdayShort("2027-02-01")).toBe("seg");
     expect(formatWeekdayShort("2027-02-06")).toBe("sáb");
+  });
+});
+
+describe("formatDayOfMonth", () => {
+  test("número do dia, sem zero à esquerda", () => {
+    expect(formatDayOfMonth("2027-02-03")).toBe("3");
+    expect(formatDayOfMonth("2027-02-14")).toBe("14");
   });
 });
 

@@ -35,6 +35,11 @@ export function formatWeekdayShort(date: string): string {
   return format(calendarDate(date), "ccc").replace(".", "");
 }
 
+/** "3", "14": o número do dia na faixa da semana. */
+export function formatDayOfMonth(date: string): string {
+  return format(calendarDate(date), "d");
+}
+
 /** "1 consulta", "3 consultas". */
 export function formatAppointmentCount(count: number): string {
   return count === 1 ? "1 consulta" : `${count} consultas`;

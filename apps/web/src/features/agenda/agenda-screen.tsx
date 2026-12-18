@@ -1,0 +1,115 @@
+"use client";
+
+// Tela da agenda: guarda o estado (dia, filtros, busca), busca os dados e monta as partes.
+// As contas ficam nas funções puras (week, filters, format); aqui só as chamamos.
+import type { Appointment } from "@analu/shared";
+import { useId, useState } from "react";
+import { CLINIC_TIMEZONE } from "@/lib/clinic";
+import type { Now } from "@/lib/clock";
+import { EmptyState, ErrorState, LoadingState } from "./components/agenda-states";
+import { AppointmentList } from "./components/appointment-list";
+import { DayStrip } from "./components/day-strip";
+import { FilterBar } from "./components/filter-bar";
+import { SearchField } from "./components/search-field";
+import { WeekNavigation } from "./components/week-navigation";
+import {
+  appointmentsOnDay,
+  countByDay,
+  filterAppointments,
+  searchByPatient,
+  type AgendaFilters,
+} from "./filters";
+import { formatDayName } from "./format";
+import { useAgendaData, type AgendaApi, type AgendaData } from "./use-agenda-data";
+import { addWeeks, daysOfWeek, localDateOf, mondayOf } from "./week";
+
+export interface AgendaScreenProps {
+  api: AgendaApi;
+  now: Now;
+}
+
+export function AgendaScreen({ api, now }: AgendaScreenProps) {
+  const today = localDateOf(now(), CLINIC_TIMEZONE);
+  // O dia selecionado define a semana mostrada: um estado só, então dia e semana nunca
+  // ficam desencontrados.
+  const [selectedDay, setSelectedDay] = useState(today);
+  const [filters, setFilters] = useState<AgendaFilters>({ professionalId: "all", status: "all" });
+  const [query, setQuery] = useState("");
+  const dayTitleId = useId();
+
+  const weekStart = mondayOf(selectedDay);
+  const days = daysOfWeek(weekStart);
+  const data = useAgendaData(api, weekStart);
+
+  // Profissional e status valem para a faixa de dias e para a lista; a busca, só para a lista.
+  const filtered = data.status === "ready" ? filterAppointments(data.appointments, filters) : [];
+  const counts = data.status === "ready" ? countByDay(filtered, days, CLINIC_TIMEZONE) : undefined;
+  const dayAppointments = searchByPatient(
+    appointmentsOnDay(filtered, selectedDay, CLINIC_TIMEZONE),
+    query,
+  );
+
+  return (
+    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10">
+      <WeekNavigation
+        weekStart={weekStart}
+        // Trocar de semana mantém o dia da semana (quarta → quarta), como em outras agendas.
+        onPrevious={() => setSelectedDay(addWeeks(selectedDay, -1))}
+        onToday={() => setSelectedDay(localDateOf(now(), CLINIC_TIMEZONE))}
+        onNext={() => setSelectedDay(addWeeks(selectedDay, 1))}
+      />
+
+      <FilterBar professionals={data.professionals} filters={filters} onChange={setFilters} />
+
+      <DayStrip
+        days={days}
+        counts={counts}
+        selectedDay={selectedDay}
+        today={today}
+        onSelect={setSelectedDay}
+      />
+
+      <section aria-labelledby={dayTitleId} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex items-center gap-2">
+            {/* first-letter:uppercase só muda o visual ("Quarta-feira"); o texto segue igual. */}
+            <h2 id={dayTitleId} className="text-lg font-semibold first-letter:uppercase">
+              {formatDayName(selectedDay)}
+            </h2>
+            {selectedDay === today && (
+              <span className="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-800">
+                Hoje
+              </span>
+            )}
+          </div>
+          <div className="sm:w-72">
+            <SearchField value={query} onChange={setQuery} />
+          </div>
+        </div>
+
+        <DayContent data={data} appointments={dayAppointments} query={query} />
+      </section>
+    </main>
+  );
+}
+
+interface DayContentProps {
+  data: AgendaData;
+  appointments: Appointment[];
+  query: string;
+}
+
+/** O que aparece embaixo do título do dia, conforme o estado dos dados. */
+function DayContent({ data, appointments, query }: DayContentProps) {
+  if (data.status === "loading") return <LoadingState />;
+  if (data.status === "error") return <ErrorState onRetry={data.retry} />;
+  if (appointments.length === 0) return <EmptyState query={query} />;
+
+  return (
+    <AppointmentList
+      appointments={appointments}
+      professionalNames={new Map(data.professionals.map((p) => [p.id, p.name]))}
+      serviceNames={new Map(data.services.map((s) => [s.id, s.name]))}
+    />
+  );
+}
