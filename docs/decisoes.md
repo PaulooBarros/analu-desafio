@@ -209,3 +209,108 @@ está livre?) e `getAvailability` (quais horários estão livres em cada dia?).
 | Dependência             | Onde   | Por quê                                                              |
 | ----------------------- | ------ | -------------------------------------------------------------------- |
 | `luxon`, `@types/luxon` | shared | datas com zona IANA explícita e aritmética de calendário (CLAUDE.md) |
+
+---
+
+## Etapa B2 — Banco, schema e seed
+
+Código em `apps/api/src/db/` e migrations SQL em `apps/api/drizzle/`.
+
+### Anti marcação dupla com constraint de exclusão
+
+- **O quê:** na tabela `appointments`:
+  ```sql
+  EXCLUDE USING gist (professional_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&)
+  WHERE (status <> 'cancelled')
+  ```
+  Lê-se: "não podem existir duas linhas com o mesmo profissional **e** intervalos que se
+  sobrepõem, ignorando as canceladas".
+- **Por quê:** é o banco que garante, de forma atômica, mesmo com duas requisições chegando no
+  mesmo milissegundo. A checagem no código (`checkSlot`) dá a mensagem amigável; a constraint é a
+  garantia real. Violação = erro `23P01`, que a API vai traduzir em HTTP 409 (etapa B4).
+- `'[)'` é o mesmo intervalo semiaberto do motor: consultas encostadas não conflitam.
+- **`btree_gist`:** o índice GiST sabe comparar intervalos (`&&`), mas não texto com `=`. A
+  extensão ensina o GiST a comparar tipos comuns, o que permite misturar os dois na mesma
+  constraint. Já vem no Postgres oficial (é "trusted" desde o 13).
+- **Reativar uma cancelada** que agora conflita também é barrado, porque a constraint vale para
+  `UPDATE` também (há teste).
+- O Drizzle não sabe declarar `EXCLUDE`, então essa parte é uma migration escrita à mão
+  (`drizzle/0001_anti_marcacao_dupla.sql`, criada com `drizzle-kit generate --custom`).
+- A comparação com lock / `SELECT FOR UPDATE` / serializable fica para a etapa B4.
+
+### Driver: postgres.js
+
+- **Por quê:** é o driver mais usado com Drizzle no Bun, e o erro do Postgres chega com o `code`
+  (`"23P01"`) direto no objeto. O Drizzle embrulha o erro; `postgresErrorCode()` procura o código
+  na cadeia de `cause`.
+- **Descartado:** o `Bun.SQL` nativo (mais novo, menos documentado com Drizzle) e o `pg`
+  (node-postgres), que funcionaria igual mas é mais verboso.
+
+### Tipos das colunas
+
+- **Instantes** (`starts_at`, `ends_at`, `occurred_at`) em `timestamptz`: o Postgres guarda em
+  UTC e converte na leitura. O fuso da clínica só aparece na borda.
+- **Data e hora locais** da clínica (expediente e bloqueios) em `date` e `time`, sem fuso: o
+  fuso é o da clínica, guardado em `clinics.timezone`. Um expediente "08:00" continua 08:00 mesmo
+  quando o offset muda (horário de verão).
+- **Ids:** cadastros (clínica, profissional, serviço) têm id texto legível (`prof-helena`),
+  definido por quem cadastra; consultas e auditoria têm `uuid` gerado pelo banco
+  (`gen_random_uuid()`). Ids legíveis deixam seed, testes e exemplos de `curl` fáceis de ler.
+- **Expediente** em `working_hours`, uma linha por intervalo (segunda com almoço = 2 linhas).
+  Dia da semana como enum `mon..sun`, igual ao tipo `Weekday` do domínio.
+- **Bloqueios** numa tabela só, com `clinic_id` **ou** `professional_id`, garantido por
+  `CHECK (num_nonnulls(clinic_id, professional_id) = 1)`. Outro `CHECK` exige início e fim de
+  horário juntos (ou nenhum). Assim o caso "bloqueio com início e sem fim", que o motor trataria
+  como dia inteiro (ver B1), nem chega a existir.
+- **Descartado:** duas tabelas de bloqueio (clínica e profissional), com colunas idênticas.
+- `audit_log.occurred_at` vem do Clock injetado, não de `now()` do banco, para os testes
+  controlarem o "quando".
+
+### Clock injetável (`src/clock.ts`)
+
+- `Clock { now(): string }` devolve o instante em ISO UTC. `systemClock` é o único ponto da API
+  que lê a hora real; `fixedClock(iso)` para testes e seed reproduzíveis. A API vai receber o
+  clock em `createApp({ db, clock })` (etapa B3).
+
+### Migrations
+
+- `bun run db:generate` (drizzle-kit) gera o SQL a partir do `schema.ts` quando o schema muda.
+  As migrations geradas são versionadas e revisadas como código.
+- `bun run db:migrate` aplica com o migrator do próprio `drizzle-orm`, sem precisar do
+  drizzle-kit em produção.
+- `drizzle/meta/` (gerado) fica fora do Prettier.
+
+### Seed
+
+- **Dados fictícios:** "Clínica Fictícia Bem-Estar" em `America/Sao_Paulo` (antecedência 120 min,
+  horizonte 60 dias), Dra. Helena (com almoço) e Dr. Rafael (não atende sexta à tarde), 3
+  serviços, Carnaval 15–17/02/2027, férias do Rafael, um bloqueio de meio período e 8 consultas
+  (uma cancelada, uma realizada, uma falta).
+- **Datas relativas ao clock:** as consultas caem na semana passada e na semana que vem, as férias
+  daqui a duas semanas. Assim o seed continua útil em qualquer dia em que for rodado. O Carnaval
+  é fixo porque é uma data do calendário. Datas montadas com Luxon no fuso da clínica.
+- **Idempotente:** o seed apaga tudo e recria dentro de uma transação. Rodar de novo não duplica.
+- **Descartado:** datas fixas, que envelheceriam (em poucas semanas tudo estaria no passado e a
+  disponibilidade de demonstração ficaria vazia).
+- `db:seed` e `db:reset` apagam dados, então se recusam a rodar com `NODE_ENV=production`.
+
+### Testes de integração com banco
+
+- Banco separado `analu_test` no mesmo Postgres. Na primeira vez em cada execução da suíte, o
+  helper cria o banco se não existir, apaga todas as tabelas e reaplica as migrations: o banco de
+  teste sempre reflete as migrations atuais.
+- Cada teste começa com `TRUNCATE` e insere só o que precisa.
+- A conexão é compartilhada entre os arquivos (o `bun test` roda todos no mesmo processo) e
+  fechada uma vez, num `afterAll` do preload (`test/setup.ts`).
+- O CI sobe um Postgres 16 como _service_ com as mesmas credenciais do docker compose.
+- Testes: 8 de constraints (sobreposição recusada com `23P01`, encostar é permitido, cancelada
+  libera, profissionais diferentes, reativar cancelada conflitante, checks de bloqueio) e 4 do
+  seed (contagens, datas relativas no fuso da clínica, Carnaval, idempotência). Rodei também com
+  `TZ=Asia/Tokyo`.
+
+| Dependência             | Onde | Por quê                                            |
+| ----------------------- | ---- | -------------------------------------------------- |
+| `drizzle-orm`           | api  | ORM tipado (stack da Analu)                        |
+| `drizzle-kit`           | api  | gera migrations SQL a partir do schema (só em dev) |
+| `postgres`              | api  | driver PostgreSQL (postgres.js)                    |
+| `luxon`, `@types/luxon` | api  | datas do seed no fuso da clínica e o `systemClock` |

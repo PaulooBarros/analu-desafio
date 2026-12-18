@@ -129,7 +129,9 @@ continua bloqueada (decisão documentada).
 
 - `bun install`
 - `docker compose up -d db`
-- `bun run db:migrate && bun run db:seed` (em `apps/api`)
+- `bun run db:migrate && bun run db:seed` (em `apps/api`) · `bun run db:reset` (banco do zero) ·
+  `bun run db:generate` (migration nova após mudar o schema)
+- Testes da API usam o banco `analu_test` (criado e recriado sozinho); precisam do Postgres no ar
 - `bun run dev` (turbo, sobe api e web)
 - `bun run test` na raiz (turbo: `bun test` no shared/api, Vitest no web) · `bun run e2e` (Playwright)
   — não usar `bun test` puro na raiz: ele pegaria os testes do web, que são do Vitest
