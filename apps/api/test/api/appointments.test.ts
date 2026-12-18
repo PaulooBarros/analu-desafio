@@ -1,8 +1,9 @@
 import type { Appointment } from "@analu/shared";
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { appointments } from "../../src/db/schema";
 import { createTestApi, type ErrorBody } from "../helpers/api";
 import { insertFixtures } from "../helpers/fixtures";
-import { prepareTestDatabase, truncateAll } from "../helpers/test-db";
+import { prepareTestDatabase, testDb, truncateAll } from "../helpers/test-db";
 
 const api = createTestApi();
 
@@ -136,6 +137,25 @@ describe("DELETE /appointments/:id", () => {
 
     expect(status).toBe(200);
     expect(body.status).toBe("cancelled");
+  });
+
+  test("409 ao cancelar consulta já realizada (mesma regra do menu ⋯)", async () => {
+    const [done] = await testDb
+      .insert(appointments)
+      .values({
+        professionalId: "prof-helena",
+        serviceId: "consulta",
+        patientName: "Gabriela Alves",
+        startsAt: new Date("2027-01-27T12:00:00Z"),
+        endsAt: new Date("2027-01-27T12:30:00Z"),
+        status: "done",
+      })
+      .returning();
+
+    const { status, body } = await api.delete<ErrorBody>(`/appointments/${done!.id}`);
+
+    expect(status).toBe(409);
+    expect(body).toEqual({ error: "CANNOT_CANCEL", reason: "Consulta já realizada" });
   });
 
   test("404 quando a consulta não existe", async () => {

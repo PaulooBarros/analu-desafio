@@ -4,6 +4,7 @@
 import {
   checkSlot,
   getAvailability,
+  getMenuActions,
   type Appointment,
   type AvailabilityDay,
   type Service,
@@ -15,6 +16,7 @@ import type { Db } from "../db/client";
 import {
   cancelAppointmentById,
   findActiveAppointmentsBetween,
+  findAppointmentById,
   findProfessionalWithClinic,
   findService,
   insertAppointment,
@@ -129,12 +131,30 @@ export async function bookAppointment(
 
 // ---- Cancelamento e listagem ----
 
+export interface CannotCancel {
+  ok: false;
+  error: "CANNOT_CANCEL";
+  reason: string;
+}
+
 export async function cancelAppointment(
-  { db }: AgendaDependencies,
+  { db, clock }: AgendaDependencies,
   appointmentId: string,
-): Promise<{ ok: true; appointment: Appointment } | NotFound> {
-  const appointment = await cancelAppointmentById(db, appointmentId);
-  return appointment ? { ok: true, appointment } : notFound("consulta não encontrada");
+): Promise<{ ok: true; appointment: Appointment } | NotFound | CannotCancel> {
+  const appointment = await findAppointmentById(db, appointmentId);
+  if (!appointment) return notFound("consulta não encontrada");
+
+  // Já cancelada: o resultado pedido já vale, então responde sucesso sem mudar nada.
+  if (appointment.status === "cancelled") return { ok: true, appointment };
+
+  // Mesma regra do menu ⋯ (packages/shared): não se cancela consulta já realizada.
+  const cancel = getMenuActions(appointment, clock.now()).find((action) => action.id === "cancel");
+  if (cancel && cancel.disabled) {
+    return { ok: false, error: "CANNOT_CANCEL", reason: cancel.reasonIfDisabled };
+  }
+
+  const cancelled = await cancelAppointmentById(db, appointmentId);
+  return cancelled ? { ok: true, appointment: cancelled } : notFound("consulta não encontrada");
 }
 
 export async function listAppointments(

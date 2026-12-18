@@ -110,6 +110,11 @@ export async function insertAppointment(
   return toAppointment(row!);
 }
 
+export async function findAppointmentById(db: Db, id: string): Promise<Appointment | null> {
+  const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
+  return row ? toAppointment(row) : null;
+}
+
 /**
  * Marca a consulta como cancelada (não apaga). Cancelar de novo não muda nada.
  * Devolve null se a consulta não existe.

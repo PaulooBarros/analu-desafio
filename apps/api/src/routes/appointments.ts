@@ -48,6 +48,7 @@ const cancelRoute = createRoute({
     200: json(AppointmentSchema, "Consulta cancelada"),
     400: json(ValidationErrorSchema, "Id inválido"),
     404: json(ErrorSchema, "Consulta não encontrada"),
+    409: json(ErrorSchema, 'Consulta já realizada ({ error: "CANNOT_CANCEL", reason })'),
   },
 });
 
@@ -86,10 +87,13 @@ export function appointmentRoutes(deps: AgendaDependencies) {
   router.openapi(cancelRoute, async (c) => {
     const result = await cancelAppointment(deps, c.req.valid("param").id);
 
-    if (!result.ok) {
+    if (result.ok) {
+      return c.json(result.appointment, 200);
+    }
+    if (result.error === "NOT_FOUND") {
       return c.json({ error: result.error, message: result.message }, 404);
     }
-    return c.json(result.appointment, 200);
+    return c.json({ error: result.error, reason: result.reason }, 409);
   });
 
   router.openapi(listRoute, async (c) => {
