@@ -23,8 +23,12 @@ function check(startsAt: string, options: CheckOptions = {}) {
 }
 
 const FREE: SlotCheck = { ok: true };
-const OUTSIDE_HOURS: SlotCheck = { ok: false, reason: "fora do horário de atendimento" };
-const TAKEN: SlotCheck = { ok: false, reason: "horário já ocupado" };
+const OUTSIDE_HOURS: SlotCheck = {
+  ok: false,
+  code: "OUTSIDE_WORKING_HOURS",
+  reason: "fora do horário de atendimento",
+};
+const TAKEN: SlotCheck = { ok: false, code: "SLOT_TAKEN", reason: "horário já ocupado" };
 
 describe("checkSlot — horário de atendimento", () => {
   test("aceita slot dentro do expediente e sem conflitos", () => {
@@ -76,7 +80,7 @@ describe("checkSlot — horário de atendimento", () => {
 });
 
 describe("checkSlot — bloqueios", () => {
-  const CARNAVAL: SlotCheck = { ok: false, reason: "data indisponível: Carnaval" };
+  const CARNAVAL: SlotCheck = { ok: false, code: "BLOCKED", reason: "data indisponível: Carnaval" };
 
   test("recusa bloqueio de vários dias da clínica, do primeiro ao último dia", () => {
     expect(check("2027-02-15T10:00:00-03:00")).toEqual(CARNAVAL);
@@ -91,12 +95,13 @@ describe("checkSlot — bloqueios", () => {
   test("recusa bloqueio de dia inteiro do profissional (férias)", () => {
     expect(check("2027-02-24T10:00:00-03:00")).toEqual({
       ok: false,
+      code: "BLOCKED",
       reason: "data indisponível: Férias",
     });
   });
 
   test("bloqueio de meio período (14:00–16:00) recusa só os horários que o tocam", () => {
-    const MEETING: SlotCheck = { ok: false, reason: "data indisponível: Reunião" };
+    const MEETING: SlotCheck = { ok: false, code: "BLOCKED", reason: "data indisponível: Reunião" };
 
     expect(check("2027-02-04T14:00:00-03:00")).toEqual(MEETING);
     expect(check("2027-02-04T15:30:00-03:00")).toEqual(MEETING);
@@ -113,6 +118,7 @@ describe("checkSlot — bloqueios", () => {
 
     expect(check("2027-02-04T13:45:00-03:00", { professional: noLunch })).toEqual({
       ok: false,
+      code: "BLOCKED",
       reason: "data indisponível: Reunião",
     });
     // Termina exatamente quando o bloqueio começa: não toca.
@@ -170,6 +176,7 @@ describe("checkSlot — antecedência mínima e horizonte", () => {
   test("recusa horário 1 minuto antes do limite da antecedência mínima", () => {
     expect(check("2027-02-01T08:59:00-03:00")).toEqual({
       ok: false,
+      code: "MIN_ADVANCE",
       reason: "antecedência mínima de 2h",
     });
   });
@@ -179,6 +186,7 @@ describe("checkSlot — antecedência mínima e horizonte", () => {
 
     expect(check("2027-02-01T07:15:00-03:00", { clinic: shortNotice })).toEqual({
       ok: false,
+      code: "MIN_ADVANCE",
       reason: "antecedência mínima de 30 min",
     });
   });
@@ -190,6 +198,7 @@ describe("checkSlot — antecedência mínima e horizonte", () => {
   test("recusa o dia seguinte ao último dia do horizonte", () => {
     expect(check("2027-04-03T09:00:00-03:00")).toEqual({
       ok: false,
+      code: "OUTSIDE_HORIZON",
       reason: "fora do horizonte de 60 dias",
     });
   });
@@ -205,26 +214,31 @@ describe("checkSlot — ordem dos motivos (vale a primeira regra que falha)", ()
     {
       case: "antecedência vence horário de atendimento",
       startsAt: "2027-02-01T07:30:00-03:00",
+      code: "MIN_ADVANCE",
       reason: "antecedência mínima de 2h",
     },
     {
       case: "horizonte vence domingo sem atendimento",
       startsAt: "2027-04-04T09:00:00-03:00",
+      code: "OUTSIDE_HORIZON",
       reason: "fora do horizonte de 60 dias",
     },
     {
       case: "horário de atendimento vence bloqueio",
       startsAt: "2027-02-16T12:30:00-03:00",
+      code: "OUTSIDE_WORKING_HOURS",
       reason: "fora do horário de atendimento",
     },
     {
       case: "bloqueio vence horário ocupado",
       startsAt: "2027-02-16T10:00:00-03:00",
+      code: "BLOCKED",
       reason: "data indisponível: Carnaval",
     },
-  ])("$case", ({ startsAt, reason }) => {
+  ])("$case", ({ startsAt, code, reason }) => {
     expect(check(startsAt, { appointments: [confirmedDuringCarnaval] })).toEqual({
       ok: false,
+      code,
       reason,
     });
   });

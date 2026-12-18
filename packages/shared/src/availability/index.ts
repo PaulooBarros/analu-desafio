@@ -1,4 +1,10 @@
-export { checkSlot, type CheckSlotInput, type SlotCheck } from "./check-slot";
+export {
+  checkSlot,
+  type CheckSlotInput,
+  type SlotCheck,
+  type SlotRefusal,
+  type SlotRefusalCode,
+} from "./check-slot";
 export {
   getAvailability,
   type AvailabilityDay,

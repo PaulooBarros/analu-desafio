@@ -2,7 +2,19 @@ import type { DateTime } from "luxon";
 import type { Appointment, Block, Clinic, Professional } from "../types";
 import { atLocalTime, localDate, overlaps, parseInstant, weekdayOf } from "./time";
 
-export type SlotCheck = { ok: true } | { ok: false; reason: string };
+/**
+ * Por que o horário foi recusado. O `code` é para programas (a API escolhe o status HTTP por
+ * ele); o `reason` é a frase em português para mostrar a quem está marcando.
+ */
+export type SlotRefusalCode =
+  "MIN_ADVANCE" | "OUTSIDE_HORIZON" | "OUTSIDE_WORKING_HOURS" | "BLOCKED" | "SLOT_TAKEN";
+
+export interface SlotRefusal {
+  code: SlotRefusalCode;
+  reason: string;
+}
+
+export type SlotCheck = { ok: true } | ({ ok: false } & SlotRefusal);
 
 export interface CheckSlotInput {
   clinic: Clinic;
@@ -30,15 +42,15 @@ export function checkSlot(input: CheckSlotInput): SlotCheck {
   const end = start.plus({ minutes: input.durationMinutes });
   const now = parseInstant(input.now, zone);
 
-  // Cada checagem devolve o motivo da recusa, ou null se passou.
+  // Cada checagem devolve a recusa, ou null se passou.
   // O ?? só chama a próxima quando a anterior deu null: é isso que garante a ordem.
-  const reason =
+  const refusal =
     checkAdvanceAndHorizon(input.clinic, start, now) ??
     checkWorkingHours(input.professional, start, end, zone) ??
     checkBlocks([...input.clinic.blocks, ...input.professional.blocks], start, end, zone) ??
     checkConflicts(input.professional.id, input.appointments, start, end, zone);
 
-  return reason === null ? { ok: true } : { ok: false, reason };
+  return refusal === null ? { ok: true } : { ok: false, ...refusal };
 }
 
 // Regra 1
@@ -46,17 +58,23 @@ function checkAdvanceAndHorizon(
   clinic: Clinic,
   start: DateTime<true>,
   now: DateTime<true>,
-): string | null {
+): SlotRefusal | null {
   const earliestStart = now.plus({ minutes: clinic.minAdvanceMinutes });
   if (start.toMillis() < earliestStart.toMillis()) {
-    return `antecedência mínima de ${formatMinutes(clinic.minAdvanceMinutes)}`;
+    return {
+      code: "MIN_ADVANCE",
+      reason: `antecedência mínima de ${formatMinutes(clinic.minAdvanceMinutes)}`,
+    };
   }
 
   // Horizonte em dias de calendário da clínica: hoje + N dias é o último dia aceito.
   const lastDay = localDate(now.startOf("day").plus({ days: clinic.horizonDays }));
   // Datas "YYYY-MM-DD" podem ser comparadas como texto: a ordem alfabética é a cronológica.
   if (localDate(start) > lastDay) {
-    return `fora do horizonte de ${clinic.horizonDays} dias`;
+    return {
+      code: "OUTSIDE_HORIZON",
+      reason: `fora do horizonte de ${clinic.horizonDays} dias`,
+    };
   }
 
   return null;
@@ -68,7 +86,7 @@ function checkWorkingHours(
   start: DateTime<true>,
   end: DateTime<true>,
   zone: string,
-): string | null {
+): SlotRefusal | null {
   const date = localDate(start);
   const intervals = professional.workingHours[weekdayOf(start)];
 
@@ -78,7 +96,9 @@ function checkWorkingHours(
     return start.toMillis() >= intervalStart.toMillis() && end.toMillis() <= intervalEnd.toMillis();
   });
 
-  return fitsInSomeInterval ? null : "fora do horário de atendimento";
+  return fitsInSomeInterval
+    ? null
+    : { code: "OUTSIDE_WORKING_HOURS", reason: "fora do horário de atendimento" };
 }
 
 // Regra 3
@@ -87,7 +107,7 @@ function checkBlocks(
   start: DateTime<true>,
   end: DateTime<true>,
   zone: string,
-): string | null {
+): SlotRefusal | null {
   // A regra 2 já garantiu que a consulta cabe num intervalo do dia, então ela não vira o dia:
   // basta olhar a data do início.
   const date = localDate(start);
@@ -107,7 +127,7 @@ function checkBlocks(
     );
   });
 
-  return hit ? `data indisponível: ${hit.reason}` : null;
+  return hit ? { code: "BLOCKED", reason: `data indisponível: ${hit.reason}` } : null;
 }
 
 // Regra 4
@@ -117,7 +137,7 @@ function checkConflicts(
   start: DateTime<true>,
   end: DateTime<true>,
   zone: string,
-): string | null {
+): SlotRefusal | null {
   const isTaken = appointments.some(
     (appointment) =>
       appointment.professionalId === professionalId &&
@@ -130,7 +150,7 @@ function checkConflicts(
       ),
   );
 
-  return isTaken ? "horário já ocupado" : null;
+  return isTaken ? { code: "SLOT_TAKEN", reason: "horário já ocupado" } : null;
 }
 
 /** 120 → "2h"; 30 → "30 min"; 90 → "90 min". */
