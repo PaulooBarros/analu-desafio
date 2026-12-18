@@ -593,14 +593,20 @@ Rota `/agenda` (a raiz redireciona para ela). Código em `apps/web/src/features/
 - Testes com a clínica em `America/Manaus` (o mesmo instante cai em semanas diferentes) e a suíte
   rodada também com `TZ=Asia/Tokyo`.
 
-### Renderizada só no navegador (`ssr: false`)
+### Renderizada só no navegador (`use(browser())`)
 
 - **Problema achado no build:** o Next gerou `/agenda` como página estática, com o "hoje" do
   momento do build no HTML. Aberta em outro dia, o navegador calcularia outro "hoje", e o React
   acusaria erro de hidratação. O mesmo aconteceria nos testes e2e, em que o Playwright fixa o
   relógio do navegador.
-- **Decisão:** a agenda é carregada com `dynamic(..., { ssr: false })`. O HTML traz só o
-  esqueleto de carregamento; a data é calculada no navegador.
+- **Decisão:** o `AgendaApp` chama `use(browser())` (React 19.3) e a rota o envolve em
+  `<Suspense>`. No servidor ele suspende, e o HTML leva o fallback (o esqueleto de
+  carregamento); a data é calculada no navegador.
+- **Primeira versão:** `dynamic(..., { ssr: false })`. Trocado depois de ler a documentação do
+  Next 16.5 (em `node_modules/next/dist/docs`, como pede o `AGENTS.md` que o `next dev` gera).
+  Ela indica `use(browser())` quando o código pode carregar junto com a rota e só a renderização
+  precisa ser no navegador. O `ssr: false` fica para módulos que leem `window`/`document` ao
+  serem importados ou que devem carregar em separado; não é o caso.
 - **Descartado:** renderizar no servidor a cada pedido (`force-dynamic`). Ainda discordaria do
   relógio fixo dos testes e não ganha nada: os dados da API fake moram no navegador. Vale rever
   na integração com a API real (I1).
@@ -613,8 +619,8 @@ Rota `/agenda` (a raiz redireciona para ela). Código em `apps/web/src/features/
 - **Erro:** "Não foi possível carregar a agenda." com `role="alert"` e "Tentar de novo", que
   refaz só o que falhou.
 - Se já há dados e uma atualização em segundo plano falha, a tela continua mostrando os dados.
-- A lista de profissionais fica fora do estado `loading`: o `<select>` não perde as opções
-  enquanto outra semana carrega.
+- A lista de profissionais fica fora do estado `loading`: o filtro não perde as opções enquanto
+  outra semana carrega.
 - `QueryClient` com **1** nova tentativa automática (o padrão é 3). Com 3, a falha de 15% quase
   nunca apareceria; com 1, a maioria some, mas o estado de erro ainda aparece de vez em quando.
 
@@ -628,7 +634,8 @@ Rota `/agenda` (a raiz redireciona para ela). Código em `apps/web/src/features/
   (`aria-label`).
 - O intervalo da semana tem `aria-live="polite"`: quem usa leitor de tela ouve a semana nova ao
   navegar.
-- Filtros com `<select>` nativo e `<label>` visível; busca também com rótulo visível.
+- Filtros com rótulo visível (na primeira versão, `<select>` nativo; depois, o `Select` feito do
+  zero, abaixo). Busca também com rótulo visível.
 - Foco visível global (`:focus-visible`). Bordas de campo em `slate-500` (contraste de 4,7:1; o
   mínimo para bordas é 3:1).
 - O badge de status tem cor **e** texto: a cor ajuda, mas não é a única pista.
@@ -667,3 +674,90 @@ Rota `/agenda` (a raiz redireciona para ela). Código em `apps/web/src/features/
 | `@tanstack/react-query`       | web       | cache e estados de carregamento e erro dos pedidos (stack pedida)             |
 | `lucide-react`                | web       | ícones SVG consistentes; só os usados entram no bundle. Descartado: SVG à mão |
 | `@testing-library/user-event` | web (dev) | simula clique e digitação como um usuário, com os eventos na ordem real       |
+
+---
+
+## Ajuste da F3 — Filtros com Select feito do zero (padrão do W3C)
+
+Código em `apps/web/src/components/select/`.
+
+### Por quê
+
+- A lista aberta do `<select>` nativo não aceita estilo: no Windows ela sai com o visual do
+  sistema, destoando do resto da tela.
+- **Decisão:** um combobox "select-only" feito do zero, seguindo o exemplo do W3C (WAI-ARIA
+  APG): <https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-select-only/>.
+- **Descartado:**
+  - `<select>` nativo com `appearance: none`: muda só a caixa fechada, a lista aberta continua a
+    do sistema;
+  - `appearance: base-select` (select customizável do CSS): só funciona no Chromium;
+  - lib (Radix Select, Headless UI Listbox): o CLAUDE.md só libera Radix Dialog nos modais, e
+    fazer à mão mostra o domínio do padrão, que é o centro do desafio.
+
+### Como funciona
+
+- O foco do DOM fica **sempre no combobox** (`div` com `role="combobox"` e `tabIndex=0`). A opção
+  "em foco" é só visual e é anunciada ao leitor de tela pelo `aria-activedescendant`.
+- O combobox tem `aria-labelledby` (o rótulo), `aria-controls` (a lista) e `aria-expanded`. O
+  `aria-haspopup` não é necessário: no `role="combobox"` o valor implícito já é `listbox`.
+- A lista (`role="listbox"`) fica sempre no DOM, para o `aria-controls` apontar para algo.
+  Fechada, o atributo `hidden` a esconde da tela e do leitor de tela.
+- `aria-selected="true"` marca a opção **escolhida** (o valor). O foco visual é outra coisa:
+  navegar com as setas não muda o valor.
+- Rolagem: o navegador não rola a lista sozinho com `aria-activedescendant`, então o componente
+  chama `scrollIntoView` na opção ativa.
+
+### Teclado (tabela do W3C)
+
+- **Lista fechada:**
+  - Enter, Espaço, ↓ ou Alt+↓: abre, com o foco visual na opção já escolhida;
+  - ↑ ou Home: abre na primeira opção;
+  - End: abre na última;
+  - letra: abre na primeira opção que começa com ela.
+- **Lista aberta:**
+  - ↓ e ↑: andam uma opção, **sem dar a volta** (o padrão do W3C é parar na ponta);
+  - Home e End: primeira e última opção;
+  - PageUp e PageDown: pulam 10 opções;
+  - Enter, Espaço ou Alt+↑: escolhem e fecham;
+  - Esc: fecha sem mudar o valor;
+  - Tab: escolhe, fecha e o foco segue para o próximo elemento.
+- **Busca por letra (type-ahead):** letras digitadas em até 500 ms formam uma busca só ("re" →
+  "Realizadas"). A mesma letra repetida passa para a próxima opção que começa com ela. A busca
+  ignora acento ("nao" → "Não compareceu"). A lógica é uma função pura (`findTypeaheadIndex`),
+  com teste.
+
+### Mouse
+
+- Clicar no combobox abre a lista; com ela aberta, fecha sem mudar o valor.
+- Clicar numa opção escolhe e fecha. O `mousedown` da lista tem `preventDefault`, para o foco não
+  sair do combobox antes do clique.
+- Clicar no rótulo leva o foco ao combobox, como no `<label>` de um campo nativo.
+- **Foco saindo com a lista aberta** (clique fora, por exemplo) escolhe a opção com o foco
+  visual. É o que o exemplo do W3C faz ("o valor é definido quando o foco sai do combobox").
+  Passar o mouse sobre as opções só muda a cor (hover), não o foco visual. Assim, quem abre com o
+  mouse e clica fora não troca o valor sem querer.
+
+### Visual
+
+- A caixa segue os campos da tela (borda `slate-500`), com a seta própria, que gira ao abrir.
+- A opção com foco visual tem fundo claro **e** contorno `teal-700` de 2 px, o mesmo anel de foco
+  do resto da tela. Na primeira versão havia só o fundo claro; o screenshot mostrou que ele quase
+  não se distingue do branco.
+- A opção escolhida tem ✓ e peso maior.
+
+### Outras mudanças
+
+- O tipo genérico do `Select` (`T extends string`) devolve o tipo certo no `onChange`
+  (`StatusFilter`, por exemplo). O `isStatusFilter`, que conferia o texto do `<select>` nativo,
+  saiu.
+- `normalizeText` foi para `lib/text.ts`, já que o componente não deve depender de
+  `features/agenda`.
+- `vitest.setup.ts` cria um `scrollIntoView` vazio: o jsdom não calcula layout nem rolagem.
+
+### Testes
+
+- 24 testes do `Select`, um para cada linha da tabela de teclado e para os atributos ARIA e o
+  mouse.
+- 6 testes do `findTypeaheadIndex`.
+- Os testes da tela passaram a abrir o combobox e clicar na opção, como uma pessoa faria. Com o
+  `<select>` nativo, esses dois testes falhavam: um RED legítimo antes da troca.
