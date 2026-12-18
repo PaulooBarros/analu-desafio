@@ -131,7 +131,9 @@ continua bloqueada (decisão documentada).
 - `docker compose up -d db`
 - `bun run db:migrate && bun run db:seed` (em `apps/api`)
 - `bun run dev` (turbo, sobe api e web)
-- `bun test` (shared + api) · `bun run test` (web/Vitest) · `bun run e2e` (Playwright)
+- `bun run test` na raiz (turbo: `bun test` no shared/api, Vitest no web) · `bun run e2e` (Playwright)
+  — não usar `bun test` puro na raiz: ele pegaria os testes do web, que são do Vitest
+- `bun run lint` · `bun run typecheck` · `bun run format` / `bun run format:check`
 
 ## Como trabalhar comigo (Claude Code)
 
