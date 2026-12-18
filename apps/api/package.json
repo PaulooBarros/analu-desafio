@@ -8,12 +8,19 @@
     "start": "bun src/index.ts",
     "test": "bun test",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "bun src/db/migrate.ts"
   },
   "dependencies": {
-    "hono": "^5.0.3"
+    "drizzle-orm": "0.45.4",
+    "hono": "^5.0.3",
+    "luxon": "^3.7.2",
+    "postgres": "^4.3.0"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.5"
+    "@types/bun": "^1.4.5",
+    "@types/luxon": "^3.7.6",
+    "drizzle-kit": "^0.31.11"
   }
 }
