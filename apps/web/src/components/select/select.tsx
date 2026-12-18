@@ -221,7 +221,9 @@ export function Select<T extends string>({ label, value, options, onChange }: Se
                 role="option"
                 aria-selected={isSelected}
                 onClick={() => choose(index)}
-                className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-sm ${isActive ? "bg-teal-50 text-teal-900" : "text-slate-700 hover:bg-slate-50"} ${isSelected ? "font-medium" : ""}`}
+                // Foco visual com contorno teal-700, o mesmo do anel de foco do resto da tela:
+                // só o fundo claro não teria contraste suficiente para quem usa o teclado.
+                className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-sm ${isActive ? "bg-teal-50 text-teal-900 outline-2 -outline-offset-2 outline-teal-700" : "text-slate-700 hover:bg-slate-100"} ${isSelected ? "font-medium" : ""}`}
               >
                 <span className="truncate">{option.label}</span>
                 {isSelected && <Check aria-hidden className="size-4 shrink-0 text-teal-700" />}

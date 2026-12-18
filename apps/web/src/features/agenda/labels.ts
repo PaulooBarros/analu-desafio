@@ -11,7 +11,10 @@ export const STATUS_LABEL: Record<AppointmentStatus, string> = {
   no_show: "Não compareceu",
 };
 
-/** Opções do filtro de status, com os textos do enunciado (plural, como num filtro). */
+/**
+ * Opções do filtro de status, com os textos do enunciado (plural, como num filtro).
+ * O tipo StatusFilter no value faz o Select devolver um StatusFilter no onChange, sem "as".
+ */
 export const STATUS_FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "Todos" },
   { value: "pending", label: "Aguardando confirmação" },
@@ -20,8 +23,3 @@ export const STATUS_FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "cancelled", label: "Canceladas" },
   { value: "no_show", label: "Não compareceu" },
 ];
-
-/** O <select> devolve um texto qualquer; isto confere que é um filtro válido (sem "as" no TS). */
-export function isStatusFilter(value: string): value is StatusFilter {
-  return STATUS_FILTER_OPTIONS.some((option) => option.value === value);
-}

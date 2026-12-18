@@ -186,9 +186,10 @@ describe("AgendaScreen", () => {
 
   test("o filtro de profissional muda a contagem dos dias e a lista", async () => {
     const { user } = renderAgenda();
-    await screen.findByRole("option", { name: "Dr. Rafael Fictício" });
+    await screen.findByText("João Souza");
 
-    await user.selectOptions(screen.getByLabelText("Profissional"), "Dr. Rafael Fictício");
+    await user.click(screen.getByRole("combobox", { name: "Profissional" }));
+    await user.click(screen.getByRole("option", { name: "Dr. Rafael Fictício" }));
 
     expect(dayButton(/quarta-feira, 3 de fevereiro, 1 consulta$/)).toBeInTheDocument();
     expect(dayButton(/segunda-feira, 1 de fevereiro, 0 consultas$/)).toBeInTheDocument();
@@ -201,7 +202,8 @@ describe("AgendaScreen", () => {
     const { user } = renderAgenda();
     await screen.findByText("João Souza");
 
-    await user.selectOptions(screen.getByLabelText("Status"), "Canceladas");
+    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    await user.click(screen.getByRole("option", { name: "Canceladas" }));
 
     expect(dayButton(/quarta-feira, 3 de fevereiro, 1 consulta$/)).toBeInTheDocument();
     expect(dayButton(/segunda-feira, 1 de fevereiro, 0 consultas$/)).toBeInTheDocument();
