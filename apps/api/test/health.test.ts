@@ -1,13 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { createApp } from "../src/app";
+import { createTestApi } from "./helpers/api";
 
 describe("GET /health", () => {
   test("responde 200 com status ok", async () => {
-    const app = createApp();
+    const { status, body } = await createTestApi().get("/health");
 
-    const response = await app.request("/health");
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: "ok" });
+    expect(status).toBe(200);
+    expect(body).toEqual({ status: "ok" });
   });
 });

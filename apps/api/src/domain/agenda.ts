@@ -1,0 +1,149 @@
+// Casos de uso da agenda: buscam os dados, chamam as regras puras (packages/shared) e gravam.
+// Não sabem nada de HTTP: devolvem resultados ({ ok: true, ... } ou { ok: false, error }) e
+// as rotas decidem o status HTTP.
+import {
+  checkSlot,
+  getAvailability,
+  type Appointment,
+  type AvailabilityDay,
+  type Service,
+  type SlotRefusalCode,
+} from "@analu/shared";
+import { DateTime } from "luxon";
+import type { Clock } from "../clock";
+import type { Db } from "../db/client";
+import {
+  cancelAppointmentById,
+  findActiveAppointmentsBetween,
+  findProfessionalWithClinic,
+  findService,
+  insertAppointment,
+  listAppointmentsStartingBetween,
+} from "../db/queries";
+
+export interface AgendaDependencies {
+  db: Db;
+  clock: Clock;
+}
+
+export interface NotFound {
+  ok: false;
+  error: "NOT_FOUND";
+  message: string;
+}
+
+function notFound(message: string): NotFound {
+  return { ok: false, error: "NOT_FOUND", message };
+}
+
+// ---- Disponibilidade ----
+
+export async function getProfessionalAvailability(
+  { db, clock }: AgendaDependencies,
+  input: { professionalId: string; serviceId?: string; from: string; to: string },
+): Promise<{ ok: true; timezone: string; days: AvailabilityDay[] } | NotFound> {
+  const context = await findProfessionalWithClinic(db, input.professionalId);
+  if (!context) return notFound("profissional não encontrado");
+
+  let service: Service | undefined;
+  if (input.serviceId !== undefined) {
+    service = (await findService(db, input.serviceId)) ?? undefined;
+    if (!service) return notFound("serviço não encontrado");
+  }
+
+  // Só as consultas que caem no período (da meia-noite de `from` à meia-noite depois de `to`,
+  // no fuso da clínica) importam para a disponibilidade.
+  const zone = context.clinic.timezone;
+  const periodStart = DateTime.fromISO(input.from, { zone }).startOf("day");
+  const periodEnd = DateTime.fromISO(input.to, { zone }).plus({ days: 1 }).startOf("day");
+  const appointments = await findActiveAppointmentsBetween(
+    db,
+    input.professionalId,
+    periodStart.toJSDate(),
+    periodEnd.toJSDate(),
+  );
+
+  const days = getAvailability({
+    clinic: context.clinic,
+    professional: context.professional,
+    appointments,
+    service,
+    from: input.from,
+    to: input.to,
+    now: clock.now(),
+  });
+
+  return { ok: true, timezone: zone, days };
+}
+
+// ---- Marcação ----
+
+export interface SlotRefused {
+  ok: false;
+  error: "SLOT_REFUSED";
+  code: SlotRefusalCode;
+  reason: string;
+}
+
+export async function bookAppointment(
+  { db, clock }: AgendaDependencies,
+  input: { professionalId: string; serviceId: string; patientName: string; startsAt: string },
+): Promise<{ ok: true; appointment: Appointment } | NotFound | SlotRefused> {
+  const context = await findProfessionalWithClinic(db, input.professionalId);
+  if (!context) return notFound("profissional não encontrado");
+
+  const service = await findService(db, input.serviceId);
+  if (!service) return notFound("serviço não encontrado");
+
+  const startsAt = DateTime.fromISO(input.startsAt);
+  const endsAt = startsAt.plus({ minutes: service.durationMinutes });
+
+  // Mensagem amigável: a regra pura diz se o horário está livre e, se não, por quê.
+  // (A garantia contra marcação dupla simultânea é a constraint do banco — etapa B4.)
+  const check = checkSlot({
+    clinic: context.clinic,
+    professional: context.professional,
+    appointments: await findActiveAppointmentsBetween(
+      db,
+      input.professionalId,
+      startsAt.toJSDate(),
+      endsAt.toJSDate(),
+    ),
+    startsAt: input.startsAt,
+    durationMinutes: service.durationMinutes,
+    now: clock.now(),
+  });
+  if (!check.ok) {
+    return { ok: false, error: "SLOT_REFUSED", code: check.code, reason: check.reason };
+  }
+
+  const appointment = await insertAppointment(db, {
+    professionalId: input.professionalId,
+    serviceId: input.serviceId,
+    patientName: input.patientName,
+    startsAt: startsAt.toJSDate(),
+    endsAt: endsAt.toJSDate(),
+  });
+  return { ok: true, appointment };
+}
+
+// ---- Cancelamento e listagem ----
+
+export async function cancelAppointment(
+  { db }: AgendaDependencies,
+  appointmentId: string,
+): Promise<{ ok: true; appointment: Appointment } | NotFound> {
+  const appointment = await cancelAppointmentById(db, appointmentId);
+  return appointment ? { ok: true, appointment } : notFound("consulta não encontrada");
+}
+
+export async function listAppointments(
+  { db }: AgendaDependencies,
+  filter: { professionalId?: string; from: string; to: string },
+): Promise<Appointment[]> {
+  return listAppointmentsStartingBetween(db, {
+    professionalId: filter.professionalId,
+    from: DateTime.fromISO(filter.from).toJSDate(),
+    to: DateTime.fromISO(filter.to).toJSDate(),
+  });
+}
