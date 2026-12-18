@@ -68,6 +68,11 @@ Abra **http://localhost:3000** (vai direto para `/agenda`): semana com navegaç�
 com a contagem de consultas, filtros de profissional e status, busca de paciente no dia e a lista
 de consultas. Datas e horas sempre no fuso da clínica (São Paulo), seja qual for o do navegador.
 
+Cada consulta tem um menu de ações **⋯** feito do zero (sem lib de dropdown), no padrão Menu
+Button do W3C: dá para usar só com o teclado (↓/↑ pulam as ações indisponíveis, Esc fecha e
+devolve o foco), as ações indisponíveis mostram o motivo, e o menu vira para cima quando não cabe
+embaixo. Escolher uma ação muda o status da consulta na tela.
+
 Por enquanto o front usa uma **API fake** em memória (`apps/web/src/lib/fake-api`): dados
 fictícios gerados com seed, latência de 200–800 ms e **15% de falha** por chamada, para mostrar
 os estados de carregamento e erro. Para mudar a taxa de falha, copie `apps/web/.env.example` para

@@ -761,3 +761,182 @@ Código em `apps/web/src/components/select/`.
 - 6 testes do `findTypeaheadIndex`.
 - Os testes da tela passaram a abrir o combobox e clicar na opção, como uma pessoa faria. Com o
   `<select>` nativo, esses dois testes falhavam: um RED legítimo antes da troca.
+
+## Etapa F4 — Menu de ações (⋯) feito do zero
+
+O menu segue o padrão **Menu Button** do W3C (WAI-ARIA APG), sem nenhuma lib de dropdown nem
+de posicionamento.
+
+### Organização
+
+- `components/menu-button/menu-button.tsx`: o botão ⋯ e o menu, só a marcação e o visual.
+- `use-menu-button.ts`: teclado, foco, abrir e fechar, clique fora.
+- `use-menu-position.ts`: mede o botão e o menu e aplica a posição; reposiciona em scroll e
+  resize.
+- `menu-position.ts`: `computeMenuPosition(triggerRect, menuSize, viewport)`, a conta da
+  posição. Função pura, com teste.
+- `menu-navigation.ts`: qual é o próximo item habilitado (pulando os desabilitados, com volta).
+  Função pura, com teste.
+- O componente não sabe nada de consulta: recebe `label`, `items` (o mesmo formato do
+  `getMenuActions`) e `onSelect(id)`.
+
+### Foco de verdade nos itens (e não `aria-activedescendant`)
+
+- **O quê:** com o menu aberto, o foco do DOM vai para o item (`element.focus()`). Todos os itens
+  têm `tabIndex={-1}`: o foco chega neles pelo código, nunca pelo Tab. É a ideia do "roving
+  tabindex" (o foco anda de item em item). Não precisa do `tabIndex={0}` no item ativo porque o
+  Tab fecha o menu.
+- **Por quê:**
+  - O leitor de tela anuncia o item com foco sem depender do suporte a
+    `aria-activedescendant`, que varia mais entre leitores e navegadores.
+  - O anel de foco (`:focus-visible`) e a rolagem até o item vêm de graça do navegador.
+  - Passar o mouse num item é só chamar `focus()` nele.
+- **Alternativa descartada:** `aria-activedescendant` (o foco fica no menu e um atributo aponta o
+  item ativo).
+  - O W3C tem exemplos dos dois jeitos.
+  - No `Select` dos filtros usei `aria-activedescendant` porque lá o padrão exige que o foco fique
+    no combobox, e o "foco" na lista é só visual.
+  - Aqui o menu é um popup que recebe o foco, então o foco real é o caminho mais simples.
+
+### Itens desabilitados
+
+- Continuam visíveis e lidos pelo leitor de tela: `aria-disabled="true"`. São **pulados pelas
+  setas** e não executam com clique nem Enter. O W3C aceita os dois jeitos (focar ou pular);
+  o desafio pede pular.
+- O motivo aparece embaixo do rótulo, em texto menor ("Horário já passou"), e é a
+  **descrição** do item (`aria-describedby`). O leitor lê, por exemplo: "Confirmar,
+  indisponível, Horário já passou". O nome do item (`aria-labelledby`) é só o rótulo.
+- **Alternativa descartada:** o motivo no `title`. Ele não aparece no toque nem no teclado, e só
+  aparece no mouse depois de uma espera.
+- Se **todos** estão desabilitados (consulta cancelada ou realizada), o foco vai para o próprio
+  menu (`tabIndex={-1}`). Assim o leitor anuncia o menu, as setas não fazem nada e Esc fecha
+  normalmente.
+
+### Teclado
+
+- **No botão ⋯:**
+  - Enter, Espaço ou ↓: abrem e focam o primeiro item habilitado. O `preventDefault` evita que
+    Enter e Espaço virem também um clique no botão, o que fecharia o menu logo depois.
+  - ↑: abre e foca o último item habilitado.
+- **No menu:**
+  - ↓ e ↑: próximo e anterior item habilitado, com volta (do último para o primeiro).
+  - Home e End: primeiro e último item habilitado.
+  - Enter ou Espaço: executam o item, fecham o menu e devolvem o foco ao ⋯.
+  - Esc: fecha e devolve o foco ao ⋯.
+  - Tab e Shift+Tab: fecham. O foco volta ao ⋯ **sem** `preventDefault`, então o Tab do
+    navegador segue a partir do botão (vai para o próximo elemento ou para o anterior).
+    Sem isso, o Tab sairia do menu, que está no fim do `body` (portal), e iria para o fim da
+    página.
+
+### Mouse e toque
+
+- Clique no ⋯ abre e foca o primeiro habilitado, como no exemplo do W3C. Clique de novo fecha.
+- Passar o mouse num item habilitado leva o foco até ele (o destaque segue o mouse); num
+  desabilitado, não.
+- **Clique fora fecha.** O listener é de `click` no `document`, só enquanto o menu está aberto.
+  Quando o `click` chega, o navegador já moveu o foco para onde a pessoa clicou:
+  - clicou num lugar sem foco (fundo da página): o foco volta ao ⋯, como pede o desafio;
+  - clicou noutro campo ou botão (a busca, por exemplo): o foco fica lá. Puxar de volta para o ⋯
+    atrapalharia quem clicou. O exemplo do W3C chega no mesmo resultado.
+
+### Só um menu aberto por vez
+
+- **O quê:** é o próprio clique fora que garante. Clicar no ⋯ de outra consulta é um clique fora
+  do menu aberto, que fecha. Pelo teclado não dá para chegar a outro ⋯ sem fechar o atual (Tab
+  e Esc fecham). Leitor de tela que dispara só o `click`, sem `mousedown`, também fecha o
+  primeiro: por isso o listener é de `click`.
+- **Alternativa descartada:** uma variável de módulo com "o menu aberto agora", que fechava o
+  anterior ao abrir outro. Cheguei a escrever, mas os testes passavam sem ela: era código
+  repetindo o que o clique fora já faz. Saiu.
+
+### Por que portal no `body`
+
+- **O quê:** o menu é renderizado com `createPortal` direto no `body`, e só existe no DOM
+  enquanto está aberto.
+- **Por quê:**
+  - Dentro da linha da lista, ele ficaria preso ao container. Qualquer ancestral com
+    `overflow: hidden`/`auto` (a lista, um card, um modal) cortaria o menu.
+  - Qualquer ancestral com contexto de empilhamento (`z-index`, `transform`, `opacity`) poderia
+    deixá-lo por baixo de outra parte da tela.
+  - Filho do `body`, com `position: fixed` e `z-50`, ele não depende de quem envolve o botão.
+- **Custo:** a ordem do DOM deixa de ser a ordem visual. Por isso:
+  - o foco é controlado à mão (abrir foca o item; Esc, Tab e escolher devolvem ao ⋯);
+  - a ligação é explícita: o botão aponta o menu com `aria-controls` (só com ele aberto) e o
+    menu é nomeado pelo botão (`aria-labelledby`).
+
+### Posicionamento próprio
+
+- **A conta (`computeMenuPosition`, pura):**
+  - Abre embaixo do botão, com 4 px de folga.
+  - Se não couber embaixo e couber em cima, vira para cima. Se não couber em nenhum dos dois,
+    fica no lado com mais espaço.
+  - Na horizontal, alinha a borda direita do menu com a do botão, porque o ⋯ fica no canto
+    direito da linha. Se assim sair pela esquerda da tela, alinha pela esquerda do botão.
+  - No fim, prende tudo dentro da tela com 8 px de margem.
+  - Testes: embaixo, flip para cima, nenhum lado cabe, borda direita, borda esquerda e botão
+    colado na esquerda.
+- **Aplicando (`useMenuPosition`):**
+  - `position: fixed`, com coordenadas da janela (as mesmas do `getBoundingClientRect`).
+  - `top`/`left` escritos direto no `style` do menu, num `useLayoutEffect`. Ele roda depois de o
+    menu entrar no DOM (dá para medir) e antes da pintura, então o menu não pisca no canto da
+    tela.
+  - Recalcula no `scroll` (com `capture`, para pegar também a rolagem de containers internos) e no
+    `resize`.
+  - A tela é `document.documentElement.clientWidth/clientHeight`: a área visível sem a barra de
+    rolagem.
+- **Alternativas descartadas:**
+  - Guardar a posição num `useState`: re-renderizaria o componente a cada evento de scroll.
+  - `position: absolute` com coordenadas do documento: precisaria somar `scrollX`/`scrollY` e não
+    acompanharia containers com rolagem própria.
+- Conferido no navegador de verdade: abre embaixo, vira para cima perto do fim da tela e, no
+  celular (360 px), fica dentro das margens. O jsdom não calcula layout; nos testes do
+  componente as medidas são simuladas.
+
+### Na agenda
+
+- Cada consulta tem o seu ⋯ com `aria-label="Ações da consulta de {paciente} às {hora}"`.
+- Os itens vêm do `getMenuActions(consulta, agora)`, a regra pura do shared. A tela só marca
+  "Cancelar" em vermelho (`danger`), por ser a ação que não se desfaz.
+- O "agora" é lido **uma vez por render** da tela (`now()` injetado). "Hoje" e as regras do menu
+  usam o mesmo instante.
+  - Limitação: com a página parada, o menu só percebe que um horário passou no próximo render
+    (qualquer clique ou atualização dos dados).
+  - Não é furo: a API (a fake e a real) confere a regra de novo e recusa o que não vale mais.
+- **Mutation (`useUpdateStatus`):** Confirmar, Cancelar, Realizada e Não compareceu chamam
+  `api.updateStatus`.
+  - Na resposta, a consulta é trocada no cache de todas as semanas carregadas
+    (`setQueriesData`). A tela muda sem buscar a semana de novo.
+  - Ainda não é otimista (a tela muda quando o servidor responde): isso é a etapa F6.
+- **Falha:** aparece um aviso simples (`role="alert"`, "Não foi possível atualizar a consulta de
+  X. Tente de novo."), e o status na tela continua o de antes. A API fake falha 15% das vezes;
+  sem esse aviso a falha passaria em silêncio. Na F6 ele vira o toast com "Tentar de novo".
+- **Remarcar** ainda não faz nada ao ser escolhido: ele abre o modal de data e horário da etapa
+  F5.
+
+### Lint do React Compiler
+
+- O `menu-button.tsx` desestrutura o retorno do `useMenuButton`
+  (`const { open, buttonRef, ... } = useMenuButton(...)`).
+- Com `menu.open`, `menu.buttonId` etc., a regra `react-hooks/refs` tratava o objeto inteiro como
+  ref, porque ele contém refs, e acusava "ref lida durante o render".
+- Separados, só `buttonRef` e `menuRef` são refs, e elas só vão para o atributo `ref`.
+
+### Testes
+
+- 8 testes do `menu-navigation` e 6 do `computeMenuPosition`.
+- 26 testes do `MenuButton` com Testing Library + user-event:
+  - ARIA fechado e aberto, e menu no portal;
+  - abrir com Enter, Espaço, ↓, ↑ e clique;
+  - ↓/↑ pulando desabilitados com volta, Home/End, hover;
+  - fechar com Esc, Tab, Shift+Tab, clique fora (no fundo e num focável) e clique no ⋯;
+  - escolher com Enter, Espaço e clique; desabilitado não executa;
+  - todos desabilitados;
+  - um menu por vez (com e sem `pointerdown`);
+  - posição com medidas simuladas, reposicionando em scroll e resize.
+- 3 testes novos na tela:
+  - o menu mostra as 5 ações e o motivo das desabilitadas;
+  - escolher "Marcar como realizada" muda o badge e devolve o foco ao ⋯;
+  - falha da API mostra o aviso e mantém o status.
+- Quebrei o código de propósito para ver os testes pegarem:
+  - desligar o listener de clique fora derruba 4 testes;
+  - devolver o foco ao ⋯ em todo clique fora derruba o teste do clique num focável.
