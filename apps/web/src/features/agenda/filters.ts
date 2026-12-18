@@ -2,6 +2,7 @@
 // sem alterar a original.
 import type { Appointment, AppointmentStatus } from "@analu/shared";
 import { DateTime } from "luxon";
+import { normalizeText } from "@/lib/text";
 import { localDateOf } from "./week";
 
 /** "all" = a opção "Todos" dos selects. */
@@ -49,18 +50,6 @@ export function appointmentsOnDay(
   return appointments
     .filter((a) => localDateOf(a.startsAt, zone) === date)
     .sort((a, b) => toMillis(a.startsAt) - toMillis(b.startsAt));
-}
-
-/**
- * Texto comparável: sem acento, minúsculo e sem espaço nas pontas.
- * NFD separa a letra do acento ("ã" vira "a" + "~"); o replace apaga os acentos soltos.
- */
-export function normalizeText(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
 }
 
 /** Consultas cujo nome do paciente contém o texto buscado (ignorando acento e caixa). */

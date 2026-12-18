@@ -1,12 +1,6 @@
 import type { Appointment } from "@analu/shared";
 import { describe, expect, test } from "vitest";
-import {
-  appointmentsOnDay,
-  countByDay,
-  filterAppointments,
-  normalizeText,
-  searchByPatient,
-} from "./filters";
+import { appointmentsOnDay, countByDay, filterAppointments, searchByPatient } from "./filters";
 
 const ZONE = "America/Sao_Paulo";
 
@@ -115,13 +109,6 @@ describe("appointmentsOnDay", () => {
 
     expect(appointmentsOnDay(list, "2027-02-01", ZONE).map((a) => a.id)).toEqual(["noite"]);
     expect(appointmentsOnDay(list, "2027-02-02", ZONE)).toEqual([]);
-  });
-});
-
-describe("normalizeText", () => {
-  test("ignora acento, caixa e espaços nas pontas", () => {
-    expect(normalizeText("João")).toBe("joao");
-    expect(normalizeText("  CONCEIÇÃO ")).toBe("conceicao");
   });
 });
 
