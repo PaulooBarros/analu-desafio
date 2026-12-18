@@ -1,0 +1,27 @@
+# dependências
+node_modules/
+
+# builds
+.next/
+dist/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# turbo
+.turbo/
+
+# testes
+coverage/
+playwright-report/
+test-results/
+
+# ambiente (só o .env.example vai para o git)
+.env
+.env.*
+!.env.example
+
+# sistema / editor
+.DS_Store
+Thumbs.db
+*.log

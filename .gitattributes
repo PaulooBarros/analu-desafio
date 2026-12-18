@@ -1,0 +1,2 @@
+# Força LF no repositório mesmo no Windows (o Prettier e o CI esperam LF)
+* text=auto eol=lf
