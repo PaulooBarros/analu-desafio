@@ -5,4 +5,4 @@ export {
   type FakeApiOptions,
   type StatusChange,
 } from "./fake-api";
-export { CLINIC_TIMEZONE, PROFESSIONALS, SERVICES, type ProfessionalSummary } from "./fake-data";
+export { PROFESSIONALS, SERVICES, type ProfessionalSummary } from "./fake-data";

@@ -5,9 +5,8 @@
 // agenda ter consultas passadas e futuras em qualquer dia em que for aberta.
 import type { Appointment, AppointmentStatus, Professional, Service } from "@analu/shared";
 import { DateTime } from "luxon";
+import { CLINIC_TIMEZONE } from "../clinic";
 import { createRandom, pick } from "./random";
-
-export const CLINIC_TIMEZONE = "America/Sao_Paulo";
 
 export type ProfessionalSummary = Pick<Professional, "id" | "name">;
 

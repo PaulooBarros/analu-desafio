@@ -11,7 +11,8 @@ import {
   type Service,
 } from "@analu/shared";
 import { DateTime } from "luxon";
-import { CLINIC_TIMEZONE, SERVICES, generateFakeData, type ProfessionalSummary } from "./fake-data";
+import { CLINIC_TIMEZONE } from "../clinic";
+import { SERVICES, generateFakeData, type ProfessionalSummary } from "./fake-data";
 import type { Random } from "./random";
 
 /** Erro devolvido pela API fake: falha simulada de rede ou regra que recusou a operação. */
