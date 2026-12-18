@@ -62,6 +62,13 @@ curl -X POST http://localhost:3333/appointments -H "content-type: application/js
   -d '{"professionalId":"prof-helena","serviceId":"consulta","patientName":"Paciente Teste","startsAt":"2027-01-05T09:00:00-03:00"}'
 ```
 
+## Front (agenda)
+
+Por enquanto o front usa uma **API fake** em memória (`apps/web/src/lib/fake-api`): dados
+fictícios gerados com seed, latência de 200–800 ms e **15% de falha** por chamada, para mostrar
+os estados de carregamento e erro. Para mudar a taxa de falha, copie `apps/web/.env.example` para
+`apps/web/.env.local` e ajuste `NEXT_PUBLIC_FAKE_API_FAILURE_RATE` (0 desliga, 1 falha sempre).
+
 ## Testes e qualidade
 
 ```bash

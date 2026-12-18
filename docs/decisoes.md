@@ -478,3 +478,70 @@ Código em `packages/shared/src/menu-actions/`. Uma função pura:
   com o motivo esperado de cada uma das 5 ações, escritos à mão.
 - Mais: ordem e rótulos, `disabled` ⇔ motivo, comparação de instantes com offsets diferentes,
   instante inválido. 20 testes no total.
+
+---
+
+## Etapa F2 — Dados fictícios e API fake
+
+Código em `apps/web/src/lib/fake-api/`.
+
+### Dados em memória no navegador (e não em route handlers do Next)
+
+- **O quê:** `createFakeApi()` gera os dados e os guarda numa variável dentro da própria função.
+  Cada instância tem a sua agenda.
+- **Por quê:** é o mais simples que cumpre o papel. Cada aba tem seus dados, os testes criam uma
+  instância por teste (isolados, sem limpar nada entre eles), e não há estado no servidor.
+- **Descartado:** route handlers do Next guardando os dados no servidor. Mostrariam as
+  requisições na aba Network, mas o estado seria compartilhado entre abas e se perderia a cada
+  recarga do servidor de desenvolvimento. A latência e as falhas, que é o que importa para testar
+  o front, ficam iguais nas duas opções.
+- A interface (`listProfessionals`, `listAppointments`, `updateStatus`, `reschedule`) é a mesma que
+  a API real vai implementar na etapa I1.
+
+### Dados determinísticos: seed + "agora" injetado
+
+- `generateFakeData({ seed, now })` é uma função pura: mesma seed e mesmo agora → mesmas consultas.
+- O sorteio usa um gerador pseudoaleatório com seed (**mulberry32**, ~10 linhas). `Math.random()`
+  não aceita seed, então os dados mudariam a cada recarga e os testes não poderiam contar com eles.
+- **Datas relativas ao agora:** semana anterior, atual e seguinte (segunda a sexta), no fuso da
+  clínica. A agenda tem consultas passadas e futuras em qualquer dia em que for aberta.
+- **Sem sobreposição por construção:** no máximo uma consulta por hora da grade (08–11 e 14–17)
+  por profissional, e nenhum serviço dura mais de 60 min. Serviços de até 30 min podem começar
+  na meia hora.
+- **Status coerentes com o horário:** realizada e falta só no passado; no futuro, pendente,
+  confirmada ou cancelada. No passado também sobram pendentes e confirmadas (a recepção ainda não
+  registrou o que aconteceu): é aí que o menu oferece "Marcar como realizada".
+- Com a seed padrão: 2 profissionais e 65 consultas (o enunciado pede ≥ 30).
+
+### Latência e falhas simuladas
+
+- Cada chamada espera um tempo sorteado entre **200 e 800 ms** e falha com chance de **15%**
+  (`FakeApiError`).
+- **A falha acontece antes de ler ou gravar:** a consulta fica como estava. É o que permite
+  desfazer a atualização otimista (etapa F6) voltando ao estado anterior.
+- Configurável por parâmetro (`latency`, `failureRate`, `random`) e pela variável
+  `NEXT_PUBLIC_FAKE_API_FAILURE_RATE` (0 desliga, para os testes e2e).
+
+### A API fake também valida as regras
+
+- `updateStatus` e `reschedule` recusam o que o menu ⋯ não permite, usando o mesmo
+  `getMenuActions` do `shared` (ex.: confirmar uma consulta cancelada → "Consulta cancelada").
+  Uma API real faria isso, e o front precisa saber lidar com a recusa.
+- `reschedule` mantém a duração, recusa sobreposição com outra consulta ativa do mesmo
+  profissional ("horário já ocupado") e **volta o status para pendente**: o novo horário precisa
+  ser confirmado com o paciente.
+- Os resultados são **cópias**: o componente pode mexer no objeto recebido sem alterar os dados
+  da "API" (como aconteceria com dados que vieram pela rede).
+
+### Testes
+
+- 29 testes (Vitest): gerador com seed; determinismo; ≥ 2 profissionais e ≥ 30 consultas; todos
+  os status; passado e futuro; as três semanas; realizada/falta só no passado; duração; sem
+  sobreposição; filtro por semana e profissional; ordem; cópias; regras do menu; remarcação;
+  falha antes de gravar; latência com timers falsos; variável de ambiente.
+- Rodados também com `TZ=Asia/Tokyo`.
+
+| Dependência             | Onde | Por quê                                      |
+| ----------------------- | ---- | -------------------------------------------- |
+| `luxon`, `@types/luxon` | web  | datas no fuso da clínica (semanas, horários) |
+| `@analu/shared`         | web  | tipos e regras do menu (`getMenuActions`)    |
