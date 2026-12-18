@@ -1,1 +1,18 @@
 @import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  /* Foco visível igual em todo elemento interativo. :focus-visible = só quando vem do teclado. */
+  :focus-visible {
+    outline: 2px solid var(--color-teal-700);
+    outline-offset: 2px;
+  }
+
+  /* O Tailwind 4 deixa botão com cursor padrão; aqui volta a mãozinha nos clicáveis. */
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
