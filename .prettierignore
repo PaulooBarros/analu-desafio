@@ -1,0 +1,9 @@
+bun.lock
+.next/
+.turbo/
+dist/
+coverage/
+next-env.d.ts
+# Documentos de trabalho escritos à mão: não reformatar
+CLAUDE.md
+PROMPTS.md
