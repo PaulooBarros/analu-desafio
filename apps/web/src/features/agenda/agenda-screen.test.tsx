@@ -4,6 +4,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DateTime } from "luxon";
 import { describe, expect, test, vi } from "vitest";
+import type { StatusChange } from "@/lib/fake-api";
 import { AgendaScreen } from "./agenda-screen";
 import type { AgendaApi } from "./use-agenda-data";
 
@@ -77,6 +78,13 @@ function createStubApi() {
     }),
     listProfessionals: vi.fn(async () => PROFESSIONALS),
     listServices: vi.fn(async () => SERVICES),
+    updateStatus: vi.fn(async (id: string, status: StatusChange) => {
+      const found = Object.values(APPOINTMENTS_BY_WEEK)
+        .flat()
+        .find((a) => a.id === id);
+      if (!found) throw new Error("Consulta não encontrada");
+      return { ...found, status };
+    }),
   } satisfies AgendaApi;
 }
 
@@ -232,6 +240,58 @@ describe("AgendaScreen", () => {
 
     expect(screen.getByText("Nenhum paciente encontrado para “zzz” neste dia")).toBeInTheDocument();
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  describe("menu de ações (⋯)", () => {
+    // Natália: pendente às 10:00 de hoje, e "agora" é 12:00. Já passou do horário.
+    const NATALIA_MENU = "Ações da consulta de Natália Lima às 10:00";
+    const nataliaItem = () => screen.getByText("Natália Lima").closest("li")!;
+
+    test("mostra as 5 ações, com o motivo das que estão desabilitadas", async () => {
+      const { user } = renderAgenda();
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+
+      const items = within(screen.getByRole("menu")).getAllByRole("menuitem");
+      expect(items.map((item) => item.firstChild?.textContent)).toEqual([
+        "Confirmar",
+        "Remarcar",
+        "Cancelar",
+        "Marcar como realizada",
+        "Marcar como não compareceu",
+      ]);
+      expect(items[0]).toHaveAttribute("aria-disabled", "true");
+      expect(items[0]).toHaveAccessibleDescription("Horário já passou");
+      expect(items[3]).not.toHaveAttribute("aria-disabled");
+    });
+
+    test("escolher uma ação muda o status na tela e devolve o foco ao ⋯", async () => {
+      const { api, user } = renderAgenda();
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Marcar como realizada" }));
+
+      expect(await within(nataliaItem()).findByText("Realizada")).toBeInTheDocument();
+      expect(api.updateStatus).toHaveBeenCalledWith("natalia", "done");
+      expect(screen.getByRole("button", { name: NATALIA_MENU })).toHaveFocus();
+    });
+
+    test("se a mudança falhar, avisa e mantém o status de antes", async () => {
+      const api = createStubApi();
+      api.updateStatus.mockRejectedValueOnce(new Error("Falha simulada"));
+      const { user } = renderAgenda(api);
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Cancelar" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Não foi possível atualizar a consulta de Natália Lima",
+      );
+      expect(within(nataliaItem()).getByText("Aguardando confirmação")).toBeInTheDocument();
+    });
   });
 
   test("se a agenda não carregar, mostra o erro e tenta de novo", async () => {

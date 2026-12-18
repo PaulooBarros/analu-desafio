@@ -5,7 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import type { FakeApi, ProfessionalSummary } from "@/lib/fake-api";
 
 /** O que a tela da agenda usa da API. Os testes passam um objeto só com estas funções. */
-export type AgendaApi = Pick<FakeApi, "listAppointments" | "listProfessionals" | "listServices">;
+export type AgendaApi = Pick<
+  FakeApi,
+  "listAppointments" | "listProfessionals" | "listServices" | "updateStatus"
+>;
 
 export type AgendaData =
   | { status: "loading"; professionals: ProfessionalSummary[] }

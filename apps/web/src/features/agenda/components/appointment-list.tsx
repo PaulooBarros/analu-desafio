@@ -1,5 +1,5 @@
-import type { Appointment } from "@analu/shared";
-import { MoreHorizontal } from "lucide-react";
+import { getMenuActions, type Appointment, type MenuActionId } from "@analu/shared";
+import { MenuButton } from "@/components/menu-button/menu-button";
 import { CLINIC_TIMEZONE } from "@/lib/clinic";
 import { formatTime } from "../format";
 import { StatusBadge } from "./status-badge";
@@ -9,12 +9,17 @@ interface AppointmentListProps {
   /** Nome por id, para mostrar profissional e serviço sem procurar na lista a cada linha. */
   professionalNames: Map<string, string>;
   serviceNames: Map<string, string>;
+  /** O "agora" (instante ISO), para as regras do menu ⋯ saberem se o horário já passou. */
+  now: string;
+  onAction: (appointment: Appointment, actionId: MenuActionId) => void;
 }
 
 export function AppointmentList({
   appointments,
   professionalNames,
   serviceNames,
+  now,
+  onAction,
 }: AppointmentListProps) {
   return (
     <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
@@ -24,6 +29,8 @@ export function AppointmentList({
           appointment={appointment}
           professionalName={professionalNames.get(appointment.professionalId) ?? "Profissional"}
           serviceName={serviceNames.get(appointment.serviceId) ?? "Serviço"}
+          now={now}
+          onAction={onAction}
         />
       ))}
     </ul>
@@ -34,12 +41,25 @@ interface AppointmentItemProps {
   appointment: Appointment;
   professionalName: string;
   serviceName: string;
+  now: string;
+  onAction: (appointment: Appointment, actionId: MenuActionId) => void;
 }
 
-function AppointmentItem({ appointment, professionalName, serviceName }: AppointmentItemProps) {
+function AppointmentItem({
+  appointment,
+  professionalName,
+  serviceName,
+  now,
+  onAction,
+}: AppointmentItemProps) {
   const startTime = formatTime(appointment.startsAt, CLINIC_TIMEZONE);
   const endTime = formatTime(appointment.endsAt, CLINIC_TIMEZONE);
   const isCancelled = appointment.status === "cancelled";
+  // As regras ficam na função pura do shared; aqui só marcamos Cancelar em vermelho,
+  // por ser a ação que não se desfaz.
+  const actions = getMenuActions(appointment, now).map((action) =>
+    action.id === "cancel" ? { ...action, danger: true } : action,
+  );
 
   return (
     <li className="flex items-start gap-3 px-3 py-3 sm:items-center sm:gap-4 sm:px-4">
@@ -68,15 +88,11 @@ function AppointmentItem({ appointment, professionalName, serviceName }: Appoint
         </div>
       </div>
 
-      {/* Placeholder: o menu de ações (feito do zero) chega na etapa F4. */}
-      <button
-        type="button"
-        disabled
-        aria-label={`Ações da consulta de ${appointment.patientName} às ${startTime}`}
-        className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-slate-400"
-      >
-        <MoreHorizontal aria-hidden className="size-5" />
-      </button>
+      <MenuButton
+        label={`Ações da consulta de ${appointment.patientName} às ${startTime}`}
+        items={actions}
+        onSelect={(actionId) => onAction(appointment, actionId)}
+      />
     </li>
   );
 }

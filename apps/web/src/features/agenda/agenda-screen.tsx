@@ -2,7 +2,7 @@
 
 // Tela da agenda: guarda o estado (dia, filtros, busca), busca os dados e monta as partes.
 // As contas ficam nas funções puras (week, filters, format); aqui só as chamamos.
-import type { Appointment } from "@analu/shared";
+import type { Appointment, MenuActionId } from "@analu/shared";
 import { useId, useState } from "react";
 import { CLINIC_TIMEZONE } from "@/lib/clinic";
 import type { Now } from "@/lib/clock";
@@ -21,6 +21,7 @@ import {
 } from "./filters";
 import { formatDayName } from "./format";
 import { useAgendaData, type AgendaApi, type AgendaData } from "./use-agenda-data";
+import { STATUS_FOR_ACTION, useUpdateStatus } from "./use-update-status";
 import { addWeeks, daysOfWeek, localDateOf, mondayOf } from "./week";
 
 export interface AgendaScreenProps {
@@ -29,7 +30,9 @@ export interface AgendaScreenProps {
 }
 
 export function AgendaScreen({ api, now }: AgendaScreenProps) {
-  const today = localDateOf(now(), CLINIC_TIMEZONE);
+  // O relógio é lido uma vez por render: "hoje" e as regras do menu ⋯ usam o mesmo instante.
+  const nowInstant = now();
+  const today = localDateOf(nowInstant, CLINIC_TIMEZONE);
   // O dia selecionado define a semana mostrada: um estado só, então dia e semana nunca
   // ficam desencontrados.
   const [selectedDay, setSelectedDay] = useState(today);
@@ -40,6 +43,13 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
   const weekStart = mondayOf(selectedDay);
   const days = daysOfWeek(weekStart);
   const data = useAgendaData(api, weekStart);
+  const updateStatus = useUpdateStatus(api);
+
+  function handleAction(appointment: Appointment, actionId: MenuActionId) {
+    // Remarcar abre um modal para escolher o novo horário: chega na etapa F5.
+    if (actionId === "reschedule") return;
+    updateStatus.mutate({ appointment, status: STATUS_FOR_ACTION[actionId] });
+  }
 
   // Profissional e status valem para a faixa de dias e para a lista; a busca, só para a lista.
   const filtered = data.status === "ready" ? filterAppointments(data.appointments, filters) : [];
@@ -87,7 +97,24 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
           </div>
         </div>
 
-        <DayContent data={data} appointments={dayAppointments} query={query} />
+        {/* Aviso simples de falha. Na etapa F6 vira um toast com "Tentar de novo". */}
+        {updateStatus.isError && (
+          <p
+            role="alert"
+            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+          >
+            Não foi possível atualizar a consulta de{" "}
+            {updateStatus.variables.appointment.patientName}. Tente de novo.
+          </p>
+        )}
+
+        <DayContent
+          data={data}
+          appointments={dayAppointments}
+          query={query}
+          now={nowInstant}
+          onAction={handleAction}
+        />
       </section>
     </main>
   );
@@ -97,10 +124,12 @@ interface DayContentProps {
   data: AgendaData;
   appointments: Appointment[];
   query: string;
+  now: string;
+  onAction: (appointment: Appointment, actionId: MenuActionId) => void;
 }
 
 /** O que aparece embaixo do título do dia, conforme o estado dos dados. */
-function DayContent({ data, appointments, query }: DayContentProps) {
+function DayContent({ data, appointments, query, now, onAction }: DayContentProps) {
   if (data.status === "loading") return <LoadingState />;
   if (data.status === "error") return <ErrorState onRetry={data.retry} />;
   if (appointments.length === 0) return <EmptyState query={query} />;
@@ -110,6 +139,8 @@ function DayContent({ data, appointments, query }: DayContentProps) {
       appointments={appointments}
       professionalNames={new Map(data.professionals.map((p) => [p.id, p.name]))}
       serviceNames={new Map(data.services.map((s) => [s.id, s.name]))}
+      now={now}
+      onAction={onAction}
     />
   );
 }
