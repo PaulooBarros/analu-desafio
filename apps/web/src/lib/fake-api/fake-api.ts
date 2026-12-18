@@ -8,9 +8,10 @@ import {
   type Appointment,
   type AppointmentStatus,
   type MenuActionId,
+  type Service,
 } from "@analu/shared";
 import { DateTime } from "luxon";
-import { CLINIC_TIMEZONE, generateFakeData, type ProfessionalSummary } from "./fake-data";
+import { CLINIC_TIMEZONE, SERVICES, generateFakeData, type ProfessionalSummary } from "./fake-data";
 import type { Random } from "./random";
 
 /** Erro devolvido pela API fake: falha simulada de rede ou regra que recusou a operação. */
@@ -87,6 +88,11 @@ export function createFakeApi(options: FakeApiOptions = {}) {
     async listProfessionals(): Promise<ProfessionalSummary[]> {
       await simulateNetwork();
       return data.professionals.map((professional) => ({ ...professional }));
+    },
+
+    async listServices(): Promise<Service[]> {
+      await simulateNetwork();
+      return SERVICES.map((service) => ({ ...service }));
     },
 
     /** Consultas que começam na semana de `weekStart` (segunda, "YYYY-MM-DD", fuso da clínica). */

@@ -82,6 +82,22 @@ describe("listProfessionals", () => {
   });
 });
 
+describe("listServices", () => {
+  test("lista os serviços com nome e duração", async () => {
+    const services = await quietApi().listServices();
+
+    expect(services).toEqual([
+      { id: "consulta", name: "Consulta", durationMinutes: 30 },
+      { id: "retorno", name: "Retorno", durationMinutes: 15 },
+      { id: "procedimento", name: "Procedimento", durationMinutes: 60 },
+    ]);
+  });
+
+  test("também passa pela falha simulada", async () => {
+    await expect(quietApi({ failureRate: 1 }).listServices()).rejects.toBeInstanceOf(FakeApiError);
+  });
+});
+
 describe("updateStatus", () => {
   test("confirma uma consulta pendente futura e a mudança persiste", async () => {
     const api = quietApi();
