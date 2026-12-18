@@ -545,3 +545,125 @@ Código em `apps/web/src/lib/fake-api/`.
 | ----------------------- | ---- | -------------------------------------------- |
 | `luxon`, `@types/luxon` | web  | datas no fuso da clínica (semanas, horários) |
 | `@analu/shared`         | web  | tipos e regras do menu (`getMenuActions`)    |
+
+---
+
+## Etapa F3 — Tela da agenda
+
+Rota `/agenda` (a raiz redireciona para ela). Código em `apps/web/src/features/agenda/`.
+
+### Organização
+
+- **Funções puras** com teste: `week.ts` (semanas e dias), `filters.ts` (filtros, contagem,
+  busca), `format.ts` (textos de data e hora), `labels.ts` (nomes dos status).
+- **`useAgendaData`** busca os dados (TanStack Query) e resume tudo em um estado só:
+  `loading`, `error` ou `ready`.
+- **`AgendaScreen`** guarda o estado da tela e monta componentes pequenos (`components/`):
+  navegação da semana, filtros, faixa de dias, busca, lista, badge de status e os estados de
+  carregando, vazio e erro.
+- `AgendaScreen` recebe a `api` e o `now` por parâmetro. Os testes passam uma API de mentira com
+  quatro consultas escritas à mão e um "agora" fixo; o `AgendaApp` liga a tela à API fake e ao
+  relógio do navegador.
+
+### Um estado só para dia e semana
+
+- O estado é o **dia selecionado**; a semana é calculada a partir dele (`mondayOf`). Assim, dia e
+  semana nunca ficam desencontrados.
+- **Descartado:** dois estados (semana e dia), que podem divergir (ex.: semana nova com o dia
+  da semana antiga selecionado).
+- Trocar de semana mantém o dia da semana (quarta → quarta), como em outras agendas. "Hoje" volta
+  para o dia e a semana de hoje.
+
+### A semana inteira de uma vez; filtros no navegador
+
+- Um pedido por semana. Profissional, status e busca filtram a lista já carregada: trocar de
+  filtro é instantâneo e não passa pela falha simulada de 15%.
+- **Descartado:** mandar o `professionalId` para a API (a fake aceita). Cada troca de filtro
+  viraria um pedido, com carregamento e possível erro. Uma semana de clínica tem dezenas de
+  consultas, não milhares.
+- A contagem da faixa de dias respeita profissional e status, mas **não a busca**: o enunciado
+  diz que a busca é "dentro do dia selecionado".
+
+### Datas no fuso da clínica
+
+- "Hoje", os dias da semana e as horas são calculados no fuso da clínica (`lib/clinic.ts`,
+  `America/Sao_Paulo`), nunca no do navegador. A tela avisa: "Horários no fuso da clínica".
+- Conta com data (somar dias, achar a segunda-feira) é feita em UTC: sem horário de verão,
+  "dia + 1" é sempre o dia seguinte.
+- Testes com a clínica em `America/Manaus` (o mesmo instante cai em semanas diferentes) e a suíte
+  rodada também com `TZ=Asia/Tokyo`.
+
+### Renderizada só no navegador (`ssr: false`)
+
+- **Problema achado no build:** o Next gerou `/agenda` como página estática, com o "hoje" do
+  momento do build no HTML. Aberta em outro dia, o navegador calcularia outro "hoje", e o React
+  acusaria erro de hidratação. O mesmo aconteceria nos testes e2e, em que o Playwright fixa o
+  relógio do navegador.
+- **Decisão:** a agenda é carregada com `dynamic(..., { ssr: false })`. O HTML traz só o
+  esqueleto de carregamento; a data é calculada no navegador.
+- **Descartado:** renderizar no servidor a cada pedido (`force-dynamic`). Ainda discordaria do
+  relógio fixo dos testes e não ganha nada: os dados da API fake moram no navegador. Vale rever
+  na integração com a API real (I1).
+
+### Estados de carregamento, vazio e erro
+
+- **Carregando:** esqueleto no formato da lista, com `role="status"` ("Carregando consultas…").
+- **Vazio:** "Nenhuma consulta neste dia". Com busca: "Nenhum paciente encontrado para “x” neste
+  dia".
+- **Erro:** "Não foi possível carregar a agenda." com `role="alert"` e "Tentar de novo", que
+  refaz só o que falhou.
+- Se já há dados e uma atualização em segundo plano falha, a tela continua mostrando os dados.
+- A lista de profissionais fica fora do estado `loading`: o `<select>` não perde as opções
+  enquanto outra semana carrega.
+- `QueryClient` com **1** nova tentativa automática (o padrão é 3). Com 3, a falha de 15% quase
+  nunca apareceria; com 1, a maioria some, mas o estado de erro ainda aparece de vez em quando.
+
+### Acessibilidade
+
+- Dia selecionado com `aria-pressed` (botões de alternância, como pede o enunciado) e o dia de
+  hoje com `aria-current="date"`.
+- **Descartado** para a faixa de dias: `tablist` ou `radiogroup`, que exigiriam navegação própria
+  por setas. Botões comuns já funcionam com Tab, Enter e Espaço.
+- O botão do dia mostra "QUA 3" e é lido como "quarta-feira, 3 de fevereiro, 3 consultas"
+  (`aria-label`).
+- O intervalo da semana tem `aria-live="polite"`: quem usa leitor de tela ouve a semana nova ao
+  navegar.
+- Filtros com `<select>` nativo e `<label>` visível; busca também com rótulo visível.
+- Foco visível global (`:focus-visible`). Bordas de campo em `slate-500` (contraste de 4,7:1; o
+  mínimo para bordas é 3:1).
+- O badge de status tem cor **e** texto: a cor ajuda, mas não é a única pista.
+
+### Visual
+
+- Direção sóbria (referências: Linear e Cal.com): cor principal teal, fonte Inter (`next/font`,
+  servida pelo próprio app) e horas com algarismos de mesma largura (`tabular-nums`).
+- Conferido com screenshots em 1280 px e em 360 px (Edge headless com emulação de celular).
+  O screenshot achou um bug que os testes não pegam (o jsdom não aplica CSS): no dia selecionado
+  que também era hoje, a cor de "hoje" sobrescrevia a de "selecionado" e o texto ficava ilegível.
+  Correção: as classes vêm de uma função (`dayStyle`) com prioridade explícita.
+
+### API fake
+
+- Ganhou `listServices()`: a lista mostra o nome do serviço, e a consulta só traz o `serviceId`.
+
+### Testes
+
+- 11 testes da tela (Testing Library + user-event):
+  - carregamento e lista em ordem de horário;
+  - hoje selecionado;
+  - contagem por dia;
+  - clique no dia;
+  - dia vazio;
+  - navegação de semanas e "Hoje";
+  - filtros de profissional e de status;
+  - busca sem acento;
+  - busca sem resultado;
+  - erro e "Tentar de novo".
+- Funções puras: `week` (11), `format` (8), `filters` (15), `labels` (3).
+- Total do web: 79 testes.
+
+| Dependência                   | Onde      | Por quê                                                                       |
+| ----------------------------- | --------- | ----------------------------------------------------------------------------- |
+| `@tanstack/react-query`       | web       | cache e estados de carregamento e erro dos pedidos (stack pedida)             |
+| `lucide-react`                | web       | ícones SVG consistentes; só os usados entram no bundle. Descartado: SVG à mão |
+| `@testing-library/user-event` | web (dev) | simula clique e digitação como um usuário, com os eventos na ordem real       |

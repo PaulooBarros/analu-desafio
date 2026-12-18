@@ -64,6 +64,10 @@ curl -X POST http://localhost:3333/appointments -H "content-type: application/js
 
 ## Front (agenda)
 
+Abra **http://localhost:3000** (vai direto para `/agenda`): semana com navegação, faixa de dias
+com a contagem de consultas, filtros de profissional e status, busca de paciente no dia e a lista
+de consultas. Datas e horas sempre no fuso da clínica (São Paulo), seja qual for o do navegador.
+
 Por enquanto o front usa uma **API fake** em memória (`apps/web/src/lib/fake-api`): dados
 fictícios gerados com seed, latência de 200–800 ms e **15% de falha** por chamada, para mostrar
 os estados de carregamento e erro. Para mudar a taxa de falha, copie `apps/web/.env.example` para
