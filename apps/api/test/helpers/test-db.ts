@@ -3,11 +3,11 @@
 // - prepareTestDatabase(): cria o banco se não existir, apaga tudo e reaplica as migrations.
 //   Roda uma vez por execução da suíte, então o banco de teste sempre reflete as migrations atuais.
 // - truncateAll(): limpa os dados entre um teste e outro.
-import { sql } from "drizzle-orm";
 import postgres from "postgres";
 import { createDb } from "../../src/db/client";
 import { testDatabaseUrl } from "../../src/db/env";
 import { postgresErrorCode } from "../../src/db/errors";
+import { dropAllTables, truncateAllTables } from "../../src/db/maintenance";
 import { runMigrations } from "../../src/db/migrate";
 
 export const { db: testDb, client: testClient } = createDb(testDatabaseUrl);
@@ -21,10 +21,7 @@ export function prepareTestDatabase(): Promise<void> {
 
 async function recreateTestDatabase() {
   await createDatabaseIfMissing();
-  // Apaga as tabelas e o histórico de migrations do Drizzle (schema "drizzle").
-  await testDb.execute(sql`DROP SCHEMA IF EXISTS public CASCADE`);
-  await testDb.execute(sql`DROP SCHEMA IF EXISTS drizzle CASCADE`);
-  await testDb.execute(sql`CREATE SCHEMA public`);
+  await dropAllTables(testDb);
   await runMigrations(testDb);
 }
 
@@ -44,11 +41,8 @@ async function createDatabaseIfMissing() {
   }
 }
 
-export async function truncateAll() {
-  await testDb.execute(sql`
-    TRUNCATE appointments, audit_log, blocks, working_hours, professionals, services, clinics
-    RESTART IDENTITY CASCADE
-  `);
+export function truncateAll() {
+  return truncateAllTables(testDb);
 }
 
 /** Espera que a promessa falhe com o código de erro do Postgres indicado. */

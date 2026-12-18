@@ -14,3 +14,9 @@ export function createDb(url: string) {
 }
 
 export type Db = ReturnType<typeof createDb>["db"];
+
+/** O `tx` recebido dentro de db.transaction(async (tx) => ...). */
+export type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** Funções que rodam tanto direto no banco quanto dentro de uma transação. */
+export type DbOrTransaction = Db | Transaction;

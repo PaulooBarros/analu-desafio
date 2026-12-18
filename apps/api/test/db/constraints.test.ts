@@ -1,18 +1,11 @@
 // Testa as regras que o próprio banco garante (constraints), direto via SQL/Drizzle.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { PG_CHECK_VIOLATION, PG_EXCLUSION_VIOLATION } from "../../src/db/errors";
 import { appointments, blocks, clinics, professionals, services } from "../../src/db/schema";
-import {
-  expectPostgresError,
-  prepareTestDatabase,
-  testClient,
-  testDb,
-  truncateAll,
-} from "../helpers/test-db";
+import { expectPostgresError, prepareTestDatabase, testDb, truncateAll } from "../helpers/test-db";
 
 beforeAll(prepareTestDatabase);
-afterAll(() => testClient.end());
 
 beforeEach(async () => {
   await truncateAll();
