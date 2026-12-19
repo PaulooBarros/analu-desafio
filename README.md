@@ -62,6 +62,33 @@ curl -X POST http://localhost:3333/appointments -H "content-type: application/js
   -d '{"professionalId":"prof-helena","serviceId":"consulta","patientName":"Paciente Teste","startsAt":"2027-01-05T09:00:00-03:00"}'
 ```
 
+### Sem marcação dupla, mesmo com pedidos simultâneos
+
+A API checa o horário em código (`checkSlot`) e só depois grava. Dois pedidos ao mesmo tempo
+podem ler "livre" antes de qualquer um gravar, e os dois gravariam. Medi: **sem a constraint, 20
+pedidos simultâneos para o mesmo horário gravaram 19 ou 20 consultas**.
+
+Quem garante é o próprio Postgres, com uma **constraint de exclusão**:
+
+```sql
+EXCLUDE USING gist (professional_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&)
+WHERE (status <> 'cancelled')
+```
+
+Não podem existir duas consultas não canceladas do mesmo profissional com intervalos que se
+sobrepõem. O banco confere no próprio `INSERT`; o pedido que perde recebe o erro `23P01`, que a
+API traduz em **409 "horário já ocupado"**, a mesma resposta da checagem em código.
+
+Por que não lock, `SELECT FOR UPDATE` ou transação serializable:
+
+- `SELECT FOR UPDATE` trava linhas que existem, e um horário livre não tem linha para travar.
+- Locks e serializable dependem de todo código que grava lembrar de usá-los. Serializable ainda
+  exige repetir a transação quando ela é abortada.
+- A constraint fica no schema e vale para qualquer um que grave, inclusive SQL direto.
+
+O teste `apps/api/test/api/concurrency.test.ts` dispara 20 pedidos em paralelo e confere: 1
+criado, 19 recusados com 409, 1 linha no banco. Detalhes em `docs/decisoes.md` (etapa B4).
+
 ## Front (agenda)
 
 Abra **http://localhost:3000** (vai direto para `/agenda`): semana com navegação, faixa de dias

@@ -227,7 +227,7 @@ Código em `apps/api/src/db/` e migrations SQL em `apps/api/drizzle/`.
   sobrepõem, ignorando as canceladas".
 - **Por quê:** é o banco que garante, de forma atômica, mesmo com duas requisições chegando no
   mesmo milissegundo. A checagem no código (`checkSlot`) dá a mensagem amigável; a constraint é a
-  garantia real. Violação = erro `23P01`, que a API vai traduzir em HTTP 409 (etapa B4).
+  garantia real. Violação = erro `23P01`, que a API traduz em HTTP 409 (veja a etapa B4).
 - `'[)'` é o mesmo intervalo semiaberto do motor: consultas encostadas não conflitam.
 - **`btree_gist`:** o índice GiST sabe comparar intervalos (`&&`), mas não texto com `=`. A
   extensão ensina o GiST a comparar tipos comuns, o que permite misturar os dois na mesma
@@ -236,7 +236,7 @@ Código em `apps/api/src/db/` e migrations SQL em `apps/api/drizzle/`.
   `UPDATE` também (há teste).
 - O Drizzle não sabe declarar `EXCLUDE`, então essa parte é uma migration escrita à mão
   (`drizzle/0001_anti_marcacao_dupla.sql`, criada com `drizzle-kit generate --custom`).
-- A comparação com lock / `SELECT FOR UPDATE` / serializable fica para a etapa B4.
+- A comparação com lock / `SELECT FOR UPDATE` / serializable está na etapa B4.
 
 ### Driver: postgres.js
 
@@ -384,7 +384,7 @@ Código em `apps/api/src/`: `routes/` (HTTP), `domain/agenda.ts` (casos de uso) 
 - A consulta nasce **pendente** (`pending`, "aguardando confirmação").
 - O fim é calculado pela duração do serviço (`startsAt + durationMinutes`).
 - O caso de uso busca só as consultas que tocam o horário pedido e chama o `checkSlot`. A
-  garantia contra duas marcações simultâneas é a constraint do banco (etapa B4).
+  garantia contra duas marcações simultâneas é a constraint do banco (veja a etapa B4).
 
 ### Cancelamento
 
@@ -940,3 +940,86 @@ de posicionamento.
 - Quebrei o código de propósito para ver os testes pegarem:
   - desligar o listener de clique fora derruba 4 testes;
   - devolver o foco ao ⋯ em todo clique fora derruba o teste do clique num focável.
+
+## Etapa B4 — Concorrência (sem marcação dupla)
+
+### O problema: checar e depois gravar não é atômico
+
+- A marcação primeiro lê as consultas do horário (`checkSlot`) e só depois grava. Entre ler e
+  gravar há uma janela.
+- Dois pedidos para o mesmo horário, ao mesmo tempo, podem ler "livre" antes de qualquer um
+  gravar. Aí os dois gravam. É a corrida do tipo "checa e depois age" (_check-then-act_).
+- **Medido**, com um script descartável que apaga a constraint do banco de teste e dispara 20
+  pedidos simultâneos para o mesmo horário:
+
+  | Banco          | Respostas            | Linhas no banco |
+  | -------------- | -------------------- | --------------- |
+  | sem constraint | 19 ou 20 vezes 201   | 19 ou 20        |
+  | com constraint | 1 vez 201, 19 de 409 | 1               |
+
+  Só com a checagem em código, a agenda ficaria com quase 20 consultas no mesmo horário.
+
+### O furo que a B4 fechou
+
+- A constraint de exclusão existe desde a B2, mas o erro dela (`23P01`) não era tratado.
+- Os pedidos que passavam pela checagem ao mesmo tempo que outro recebiam **500**. No primeiro
+  teste (RED) dos 20 pedidos:
+  - 1 foi criado (201);
+  - 10 foram recusados pela checagem (409), porque chegaram depois da gravação;
+  - **9 deram 500**: passaram pela checagem e só a constraint os barrou.
+- **Agora:** o `bookAppointment` captura o erro do insert.
+  - Se for `23P01`, devolve a mesma recusa da checagem (`SLOT_TAKEN`), e a rota responde 409
+    "horário já ocupado".
+  - Qualquer outro erro continua subindo e vira 500.
+- Para quem marca, não importa quem barrou (a checagem ou a constraint): a resposta é a mesma.
+- A frase vem de uma constante do shared (`SLOT_TAKEN`), usada pelo `checkSlot` e pela API. Assim
+  os dois caminhos não têm como divergir.
+
+### Por que constraint de exclusão
+
+- **Fica no schema:** vale para todo mundo que grava. Isso inclui a API, o seed, um script, alguém
+  no `psql` e as próximas rotas (remarcar, encaixe). Nenhum trecho de código precisa "lembrar" de
+  proteger.
+- **É atômica:** o Postgres confere no próprio `INSERT`/`UPDATE`. Se dois inserts conflitantes
+  chegam juntos, o segundo espera o primeiro terminar e então falha com `23P01`.
+- **Pega sobreposição parcial** (intervalos com `&&`), não só início igual.
+- **Não precisa de retry:** a falha já é a resposta (409).
+- Só esperam um pelo outro os pedidos que conflitam de verdade. Profissionais e horários
+  diferentes seguem em paralelo.
+
+### Alternativas descartadas
+
+- **`SELECT ... FOR UPDATE`:**
+  - Trava linhas que **existem**. Horário livre não tem linha para travar (o problema do
+    "fantasma"): os dois pedidos leem zero linhas, ninguém trava nada e os dois gravam.
+  - Para funcionar, teria que travar outra linha, por exemplo a do profissional. Isso enfileira
+    todas as marcações do profissional, mesmo sem conflito.
+  - E todo caminho que grava consulta teria que lembrar de travar.
+- **Advisory lock** (`pg_advisory_xact_lock` por profissional): a mesma ideia, com os mesmos
+  problemas. É uma convenção que todo código precisa seguir, e não protege contra SQL direto.
+- **Transação `SERIALIZABLE`:**
+  - O Postgres detecta o conflito e aborta uma das transações com erro `40001`. Isso exige um laço
+    de nova tentativa.
+  - Pode abortar transações sem conflito real.
+  - Só protege se todo mundo usar esse nível.
+- **`UNIQUE (professional_id, starts_at)`:** só pega início igual. Consulta às 10:00 (30 min) e
+  procedimento às 10:15 (60 min) passariam os dois.
+
+### Por que manter a checagem em código
+
+- Ela dá o motivo certo (antecedência, expediente, bloqueio, ocupado) na ordem combinada. A
+  constraint só sabe dizer "conflitou".
+- No caso comum, sem pedidos simultâneos, é ela que responde. A constraint é a rede de segurança.
+
+### Testes
+
+- `apps/api/test/api/concurrency.test.ts`:
+  - **20 pedidos em paralelo** (`Promise.all`) para o mesmo horário. Resultado esperado: 1 criado,
+    19 recusados com 409 e o motivo, e 1 linha no banco, que é a do pedido que recebeu 201.
+  - **Sobreposição parcial ao mesmo tempo:** consulta às 10:00 (10:00–10:30) e procedimento às
+    10:15 (10:15–11:15). Resultado esperado: 1 criado, 1 recusado com 409, 1 linha.
+- Os pedidos rodam no mesmo processo (`app.request`), mas as conexões com o banco são reais e
+  simultâneas (o postgres.js abre até 10). A corrida acontece de verdade no Postgres, como provam
+  os 500 do RED.
+- Rodei os dois testes 5 vezes seguidas, sem falha. Eles não dependem de quem chega primeiro:
+  em qualquer ordem, exatamente um entra.
