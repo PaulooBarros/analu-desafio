@@ -204,6 +204,26 @@ describe("AgendaScreen", () => {
     expect(screen.getByText("Nenhuma consulta neste dia")).toBeInTheDocument();
   });
 
+  test("consulta às 22:30 de São Paulo fica no dia dela, mesmo sendo o dia seguinte em UTC", async () => {
+    // 22:30 de segunda (01/02) em São Paulo = 01:30 UTC de terça = 10:30 de terça em Tóquio.
+    // O CI roda este teste com a máquina em UTC e em Asia/Tokyo.
+    const api = createStubApi();
+    api.listAppointments.mockImplementation(async () => [
+      appointment({ id: "noite", patientName: "Paciente da Noite", start: "2027-02-01T22:30" }),
+    ]);
+    const { user } = renderAgenda(api, "?dia=2027-02-01");
+
+    expect(await screen.findByText("Paciente da Noite")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Ações da consulta de Paciente da Noite às 22:30" }),
+    ).toBeInTheDocument();
+    expect(dayButton(/segunda-feira, 1 de fevereiro, 1 consulta$/)).toBeInTheDocument();
+    expect(dayButton(/terça-feira, 2 de fevereiro, 0 consultas$/)).toBeInTheDocument();
+
+    await user.click(dayButton(/terça-feira, 2 de fevereiro/));
+    expect(await screen.findByText("Nenhuma consulta neste dia")).toBeInTheDocument();
+  });
+
   test("navega entre as semanas mantendo o dia da semana e volta para hoje", async () => {
     const { api, user } = renderAgenda();
     expect(screen.getByText("1 a 7 de fevereiro de 2027")).toBeInTheDocument();
