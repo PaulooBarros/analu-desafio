@@ -16,6 +16,12 @@ export interface SlotRefusal {
 
 export type SlotCheck = { ok: true } | ({ ok: false } & SlotRefusal);
 
+/**
+ * Recusa por conflito com outra consulta. Exportada porque a API usa a mesma frase quando quem
+ * barra o conflito é a constraint do banco (duas marcações ao mesmo tempo).
+ */
+export const SLOT_TAKEN: SlotRefusal = { code: "SLOT_TAKEN", reason: "horário já ocupado" };
+
 export interface CheckSlotInput {
   clinic: Clinic;
   professional: Professional;
@@ -150,7 +156,7 @@ function checkConflicts(
       ),
   );
 
-  return isTaken ? { code: "SLOT_TAKEN", reason: "horário já ocupado" } : null;
+  return isTaken ? SLOT_TAKEN : null;
 }
 
 /** 120 → "2h"; 30 → "30 min"; 90 → "90 min". */

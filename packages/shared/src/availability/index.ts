@@ -1,4 +1,5 @@
 export {
+  SLOT_TAKEN,
   checkSlot,
   type CheckSlotInput,
   type SlotCheck,
