@@ -28,7 +28,7 @@ export function WeekNavigation({ weekStart, onPrevious, onToday, onNext }: WeekN
           onClick={onPrevious}
           aria-label="Semana anterior"
           title="Semana anterior"
-          className={`${secondaryButton} w-10 px-0`}
+          className={`${secondaryButton} w-11 px-0 sm:w-10`}
         >
           <ChevronLeft aria-hidden className="size-5" />
         </button>
@@ -40,7 +40,7 @@ export function WeekNavigation({ weekStart, onPrevious, onToday, onNext }: WeekN
           onClick={onNext}
           aria-label="Próxima semana"
           title="Próxima semana"
-          className={`${secondaryButton} w-10 px-0`}
+          className={`${secondaryButton} w-11 px-0 sm:w-10`}
         >
           <ChevronRight aria-hidden className="size-5" />
         </button>

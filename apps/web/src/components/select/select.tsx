@@ -187,7 +187,7 @@ export function Select<T extends string>({ label, value, options, onChange }: Se
           // Foco saiu com a lista aberta (Tab já tratado, ou clique fora): o padrão do W3C
           // escolhe a opção com o foco visual.
           onBlur={() => open && choose(activeIndex)}
-          className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-500 bg-white px-3 text-sm text-slate-900 select-none hover:border-slate-700 aria-expanded:border-teal-700"
+          className="flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-500 bg-white px-3 text-sm text-slate-900 select-none hover:border-slate-700 aria-expanded:border-teal-700 sm:h-10"
         >
           <span className="truncate">{options[selectedIndex]?.label}</span>
           <ChevronDown

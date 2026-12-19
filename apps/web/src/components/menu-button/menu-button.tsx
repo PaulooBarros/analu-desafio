@@ -55,7 +55,7 @@ export function MenuButton<T extends string>({ label, items, onSelect }: MenuBut
         aria-controls={open ? menuId : undefined}
         onClick={onButtonClick}
         onKeyDown={onButtonKeyDown}
-        className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 aria-expanded:bg-slate-100 aria-expanded:text-slate-900"
+        className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 aria-expanded:bg-slate-100 aria-expanded:text-slate-900 sm:size-10"
       >
         <MoreHorizontal aria-hidden className="size-5" />
       </button>
