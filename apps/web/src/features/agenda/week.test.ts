@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { addWeeks, daysOfWeek, localDateOf, mondayOf, weekStartOf } from "./week";
+import { addWeeks, daysOfWeek, isCalendarDate, localDateOf, mondayOf, weekStartOf } from "./week";
 
 const SAO_PAULO = "America/Sao_Paulo"; // UTC-3
 const MANAUS = "America/Manaus"; // UTC-4
@@ -79,5 +79,22 @@ describe("addWeeks", () => {
 
   test("atravessa a virada do ano", () => {
     expect(addWeeks("2026-12-28", 1)).toBe("2027-01-04");
+  });
+});
+
+describe("isCalendarDate", () => {
+  test.each(["2027-02-03", "2028-02-29"])("aceita %s", (value) => {
+    expect(isCalendarDate(value)).toBe(true);
+  });
+
+  test.each([
+    ["dia que não existe", "2027-02-31"],
+    ["29/02 em ano que não é bissexto", "2027-02-29"],
+    ["sem os zeros", "2027-2-3"],
+    ["com hora", "2027-02-03T10:00"],
+    ["texto qualquer", "ontem"],
+    ["vazio", ""],
+  ])("recusa %s (%s)", (_name, value) => {
+    expect(isCalendarDate(value)).toBe(false);
   });
 });

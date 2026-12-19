@@ -37,6 +37,14 @@ export function addWeeks(date: string, weeks: number): string {
   return calendarDate(date).plus({ weeks }).toISODate();
 }
 
+/**
+ * O texto é uma data "YYYY-MM-DD" que existe no calendário? Serve para valores que vêm de fora,
+ * como a URL: "2027-02-31" ou "ontem" são recusados.
+ */
+export function isCalendarDate(value: string): boolean {
+  return DateTime.fromFormat(value, "yyyy-MM-dd", { zone: "UTC" }).isValid;
+}
+
 function calendarDate(date: string): DateTime<true> {
   const parsed = DateTime.fromISO(date, { zone: "UTC" });
   if (!parsed.isValid) throw new Error(`data inválida: ${date}`);
