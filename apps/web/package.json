@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@analu/shared": "workspace:*",
+    "@radix-ui/react-dialog": "^1.3.6",
     "@tanstack/react-query": "^5.108.9",
     "lucide-react": "^1.94.0",
     "luxon": "^3.7.2",
