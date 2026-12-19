@@ -133,7 +133,7 @@ continua bloqueada (decisão documentada).
   `bun run db:generate` (migration nova após mudar o schema)
 - Testes da API usam o banco `analu_test` (criado e recriado sozinho); precisam do Postgres no ar
 - `bun run dev` (turbo, sobe api e web)
-- `bun run test` na raiz (turbo: `bun test` no shared/api, Vitest no web) · `bun run e2e` (Playwright)
+- `bun run test` na raiz (turbo, um pacote por vez: `bun test` no shared/api, Vitest no web) · `bun run e2e` (Playwright)
   — não usar `bun test` puro na raiz: ele pegaria os testes do web, que são do Vitest
 - `bun run lint` · `bun run typecheck` · `bun run format` / `bun run format:check`
 

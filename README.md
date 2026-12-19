@@ -109,7 +109,7 @@ os estados de carregamento e erro. Para mudar a taxa de falha, copie `apps/web/.
 ## Testes e qualidade
 
 ```bash
-bun run test         # todos os testes (bun test no shared/api, Vitest no web)
+bun run test         # todos os testes, um pacote por vez (bun test no shared/api, Vitest no web)
                      # os testes da API precisam do Postgres rodando (docker compose up -d db)
 bun run lint         # ESLint
 bun run typecheck    # tsc --noEmit em todos os pacotes
