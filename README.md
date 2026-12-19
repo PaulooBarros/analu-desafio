@@ -332,24 +332,3 @@ de fora:
 - **Integração front ↔ back:** o front usa a API fake, que o enunciado permite. A tela conversa
   com os dados por uma interface (`AgendaApi`); ligar a API real seria implementá-la chamando a
   `apps/api`.
-
-## Uso de IA
-
-Usei o Claude Code (Anthropic) no desafio inteiro, como par de programação.
-
-- **Regras antes do código.** O [`CLAUDE.md`](CLAUDE.md) define o que não se negocia: dados
-  fictícios, menu sem biblioteca, regra pura com o "agora" injetado, teste junto com cada regra,
-  commits pequenos. O [`PROMPTS.md`](PROMPTS.md) divide o trabalho em etapas. Os dois estão no
-  repositório para mostrar exatamente o que foi pedido.
-- **Uma etapa por vez.** Cada etapa só termina com testes, lint e typecheck verdes e commits
-  pequenos. As decisões vão para o `docs/decisoes.md` (o quê, por quê, alternativa descartada), e
-  é por ele que eu estudo para explicar cada linha.
-- **Teste antes da correção.** Nos bugs, o teste é escrito primeiro e precisa falhar pelo motivo
-  certo. Foi assim com a marcação simultânea que devolvia 500 em vez de 409, com o deadlock que a
-  transação do encaixe criou e com o foco que se perdia ao remarcar para outro dia.
-- **Conferência fora dos testes de unidade.** O projeto foi rodado no navegador de verdade (onde
-  apareceu a perda de foco ao remarcar) e num clone limpo do GitHub (onde apareceu o timeout dos
-  testes da API com os pacotes em paralelo). O e2e e o axe acharam o foco perdido com o filtro de
-  status e os nomes acessíveis que não continham o texto visível.
-- **Revisão minha.** Eu rodo o projeto, confiro o resultado e peço ajustes. Por exemplo: achei o
-  primeiro visual dos filtros feio e pedi para refazer no padrão do W3C. O push é sempre meu.
