@@ -1231,3 +1231,61 @@ Os ganchos `beforeAll`/`beforeEach` que preparam o banco passavam do limite padr
   - com o filtro de pendentes, a consulta sai da lista e o foco vai para o título do dia.
 - O teste de falha da mudança de status passou a usar "Marcar como realizada": com "Cancelar"
   ele testaria também a confirmação.
+
+## Etapa B6 — Fuso horário de verdade
+
+### O que os testes novos provam
+
+O motor já fazia toda conta com a zona da clínica (Luxon). Faltava provar com clínicas fora de
+São Paulo e com o processo em outros fusos.
+
+- **Motor (`packages/shared/src/availability/timezone.test.ts`, 7 testes):**
+  - Clínica em `America/Manaus` (UTC-4): o expediente das 08:00 começa às 12:00 UTC.
+  - Expediente noturno em Manaus, de quarta das 18:00 às 22:00: os horários das 20:00 em diante
+    já são quinta em UTC, mas aparecem no dia de quarta.
+  - Uma consulta gravada como `2027-02-04T00:00Z` ocupa as 20:00 de quarta.
+  - O instante 01:00 UTC de quinta é 21:00 de quarta em Manaus, então vale o expediente de quarta.
+  - Clínica fictícia em `America/New_York`, com um plantão de domingo das 00:00 às 06:00, nos
+    dois dias de troca do horário de verão:
+    - **14/03/2027**, quando o relógio pula das 02:00 para as 03:00: não há slot às 02:00 nem às
+      02:30, e o slot das 01:30 termina às 03:00 do relógio novo;
+    - **07/11/2027**, quando o relógio volta das 02:00 para a 01:00: 7 horas reais de plantão
+      dão 14 slots, nenhum repetido, cada um começando onde o anterior termina. A consulta da
+      primeira 01:00 não ocupa a segunda.
+- **API (`apps/api/test/api/timezone.test.ts`, 3 testes):** a clínica dos testes é mudada para
+  Manaus, com o banco de verdade.
+  - A disponibilidade sai com offset `-04:00`.
+  - `11:30Z` (07:30 em Manaus) é recusado como fora do expediente; em São Paulo seria 08:30 e
+    passaria.
+  - `21:30Z` (17:30 em Manaus) é aceito; em São Paulo seria 18:30 e seria recusado.
+
+### A hora que se repete vira dois slots
+
+- **O quê:** no dia em que o relógio volta, a clínica que atende das 00:00 às 06:00 trabalha 7
+  horas de verdade. A 01:00 e a 01:30 aparecem duas vezes, com offsets diferentes (`-04:00` e
+  `-05:00`).
+- **Por quê:** o motor anda de slot em slot somando minutos ao instante (`start.plus({ minutes })`
+  conta tempo real). Cada slot é um instante diferente, e o offset no ISO diz qual 01:00 é qual.
+- **Alternativa descartada:** andar pelo relógio de parede ("01:00", "01:30", "02:00"...). Pularia
+  uma hora inteira de atendimento no dia em que o relógio volta.
+
+### Os testes pegam erro de verdade
+
+Os testes novos passaram de primeira, porque o motor já estava certo. Para provar que eles
+servem, quebrei o motor de propósito, com o processo em `TZ=UTC`:
+
+| Quebra                                                      | Resultado                                     |
+| ----------------------------------------------------------- | --------------------------------------------- |
+| `atLocalTime` sem a zona da clínica (usa o fuso da máquina) | os 7 testes falham                            |
+| slots andando pelo relógio de parede, e não por tempo real  | o teste de 07/11 falha: 12 slots em vez de 14 |
+
+### Rodar em outro fuso no CI
+
+- **O quê:** o CI roda `bun run test` duas vezes, com `TZ=UTC` e com `TZ=Asia/Tokyo`. Os testes do
+  web também passam a rodar nos dois fusos.
+- **`"env": ["TZ"]` na tarefa `test` do `turbo.json`:** sem isso, o `TZ` não entra na chave do
+  cache do Turborepo. A segunda rodada repetiria o resultado guardado da primeira sem rodar nada
+  (conferido: com o mesmo `TZ` dá "cache hit"; com outro, "cache miss" e os testes rodam).
+- **Alternativa descartada:** um `--force` na segunda rodada. Funcionaria no CI, mas deixaria o
+  cache errado na máquina de quem roda os testes trocando o `TZ`.
+- Conferido antes do commit: a suíte inteira passa com `TZ=UTC` e com `TZ=Asia/Tokyo`.

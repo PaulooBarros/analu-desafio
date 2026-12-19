@@ -132,7 +132,8 @@ bun run typecheck    # tsc --noEmit em todos os pacotes
 bun run format:check # Prettier
 ```
 
-O CI (GitHub Actions) roda os quatro comandos, com um Postgres 16 como serviço.
+O CI (GitHub Actions) roda os quatro comandos, com um Postgres 16 como serviço. Os testes rodam duas
+vezes, com a máquina em `TZ=UTC` e em `TZ=Asia/Tokyo`: o resultado só pode depender do fuso da clínica.
 
 O que cada suíte prova:
 
@@ -177,9 +178,9 @@ Bônus
 
 Hard core
 
-- [ ] Fuso horário de verdade. **Parcial:** o motor usa só a zona da clínica, e a suíte do shared
-      passa com o processo em `TZ=UTC` e em `TZ=Asia/Tokyo`. Faltam os testes pedidos com a clínica
-      em `America/Manaus` e num fuso com horário de verão.
+- [x] Fuso horário de verdade: testes com a clínica em `America/Manaus` (inclusive perto da
+      meia-noite UTC) e em `America/New_York` nos dois dias de troca do horário de verão. O CI roda
+      todos os testes com a máquina em `TZ=UTC` e em `TZ=Asia/Tokyo`.
 - [ ] Encaixe. Não feito.
 
 ### Front: agenda com dropdown
@@ -217,8 +218,8 @@ Bônus
 Hard core
 
 - [x] Fuso horário: dia, semana, "Hoje" e "já passou" são calculados em `America/Sao_Paulo`.
-      Há testes com a clínica em Manaus e em Nova York, e a suíte do web passa com o processo em
-      `TZ=Asia/Tokyo` e em `TZ=UTC` (conferido à mão; ainda não está no CI).
+      Há testes com a clínica em Manaus e em Nova York, e o CI roda a suíte do web com a máquina em
+      `TZ=UTC` e em `TZ=Asia/Tokyo`.
 - [ ] Teste end-to-end (Playwright) usando só o teclado. Não feito.
 
 ## Decisões principais
@@ -260,8 +261,6 @@ back, a concorrência, porque a estratégia contra marcação dupla é um dos po
 front, o modal de remarcar, porque sem ele a ação Remarcar não fazia nada. O resto ficou de fora
 para entregar logo, com o que está pronto bem testado:
 
-- **Back, fuso de verdade:** faltam os testes com a clínica em Manaus e no dia de troca do horário
-  de verão, e rodar a suíte em mais de um fuso no CI.
 - **Back, encaixe:** o schema já tem as colunas (`is_override`, `override_reason`) e a tabela
   `audit_log`, mas a rota não aceita encaixe. Faltam a validação do motivo, a gravação com
   auditoria e os testes.
