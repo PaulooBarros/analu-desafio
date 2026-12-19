@@ -5,12 +5,13 @@
 // foco preso dentro dele, Esc fecha e o resto da página fica inerte para o leitor de tela.
 import type { Appointment } from "@analu/shared";
 import * as Dialog from "@radix-ui/react-dialog";
-import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useId, useState, type FormEvent, type RefObject } from "react";
 import { CLINIC_TIMEZONE } from "@/lib/clinic";
 import { formatDayName, formatTime } from "../format";
 import { parseReschedule } from "../reschedule";
 import { localDateOf } from "../week";
 import { fieldControl, fieldLabel, primaryButton, secondaryButton } from "./styles";
+import { useReturnFocus } from "./use-return-focus";
 
 interface RescheduleDialogProps {
   appointment: Appointment;
@@ -44,10 +45,7 @@ export function RescheduleDialog({
   const [validationError, setValidationError] = useState<string | null>(null);
   const dateId = useId();
   const timeId = useId();
-
-  // Quem tinha o foco quando o modal abriu: o botão ⋯ da consulta. O Radix só devolve o foco
-  // ao Dialog.Trigger, e aqui quem abre o modal é um item do menu; então guardamos e devolvemos.
-  const openerRef = useRef<HTMLElement | null>(null);
+  const focus = useReturnFocus(fallbackFocusRef);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,17 +74,8 @@ export function RescheduleDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-900/40" />
         <Dialog.Content
-          onOpenAutoFocus={() => {
-            openerRef.current =
-              document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault(); // sem isso, o Radix tentaria focar o Trigger, que não existe
-            // Se a consulta mudou de dia, o ⋯ dela saiu da lista junto com ela (isConnected = false).
-            const opener = openerRef.current;
-            if (opener?.isConnected) opener.focus();
-            else fallbackFocusRef.current?.focus();
-          }}
+          onOpenAutoFocus={focus.rememberOpener}
+          onCloseAutoFocus={focus.returnFocus}
           className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl bg-white p-6 shadow-xl"
         >
           <Dialog.Title className="text-lg font-semibold text-slate-900">
