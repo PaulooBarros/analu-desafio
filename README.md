@@ -59,12 +59,12 @@ bun run db:generate  # gera migration nova depois de mudar src/db/schema.ts
 Documentação interativa (Scalar) em **http://localhost:3333/docs**: dá para testar as rotas
 pelo navegador. Especificação OpenAPI em `/openapi.json`.
 
-| Rota                                  | O que faz                                                                     |
-| ------------------------------------- | ----------------------------------------------------------------------------- |
-| `GET /professionals/:id/availability` | horários livres por dia (`?from=2027-02-03&to=2027-02-05&serviceId=consulta`) |
-| `POST /appointments`                  | marca: 201, ou 409 (horário ocupado) / 422 (indisponível) com o motivo        |
-| `DELETE /appointments/:id`            | cancela (não apaga; cancelar de novo devolve 200)                             |
-| `GET /appointments`                   | lista por período (`?from=...T00:00:00-03:00&to=...&professionalId=`)         |
+| Rota                                  | O que faz                                                                                            |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET /professionals/:id/availability` | horários livres por dia (`?from=2027-02-03&to=2027-02-05&serviceId=consulta`)                        |
+| `POST /appointments`                  | marca: 201, ou 409 (horário ocupado) / 422 (indisponível) com o motivo. Com `override`, é um encaixe |
+| `DELETE /appointments/:id`            | cancela (não apaga; cancelar de novo devolve 200)                                                    |
+| `GET /appointments`                   | lista por período (`?from=...T00:00:00-03:00&to=...&professionalId=`)                                |
 
 Exemplos com os dados do seed (`prof-helena`, `prof-rafael`; serviços `consulta`, `retorno`,
 `procedimento`):
@@ -74,6 +74,11 @@ curl "http://localhost:3333/professionals/prof-helena/availability?from=2027-01-
 
 curl -X POST http://localhost:3333/appointments -H "content-type: application/json" \
   -d '{"professionalId":"prof-helena","serviceId":"consulta","patientName":"Paciente Teste","startsAt":"2027-01-05T09:00:00-03:00"}'
+
+# Encaixe num domingo, fora do expediente: 201, com quem fez e por quê, e uma linha no audit_log.
+# Sem o "override", o mesmo pedido recebe 422 "fora do horário de atendimento".
+curl -X POST http://localhost:3333/appointments -H "content-type: application/json" \
+  -d '{"professionalId":"prof-helena","serviceId":"consulta","patientName":"Paciente Teste","startsAt":"2027-01-10T10:00:00-03:00","override":{"reason":"Paciente com dor aguda","createdBy":"recepcao-ana"}}'
 ```
 
 ### Sem marcação dupla, mesmo com pedidos simultâneos
@@ -100,8 +105,28 @@ Por que não lock, `SELECT FOR UPDATE` ou transação serializable:
   exige repetir a transação quando ela é abortada.
 - A constraint fica no schema e vale para qualquer um que grave, inclusive SQL direto.
 
+Desde o encaixe, a marcação grava numa transação (consulta e auditoria juntas) que começa travando
+a linha do profissional (`SELECT ... FOR UPDATE`). Essa trava não é a garantia contra marcação
+dupla, que continua sendo a constraint. Ela só põe em fila os pedidos do mesmo profissional: sem
+ela, pedidos simultâneos esperavam uns pelos outros dentro da checagem da constraint, e o Postgres
+abortava alguns com deadlock, que virava 500. Medição na etapa B7 do `docs/decisoes.md`.
+
 O teste `apps/api/test/api/concurrency.test.ts` dispara 20 pedidos em paralelo e confere: 1
 criado, 19 recusados com 409, 1 linha no banco. Detalhes em `docs/decisoes.md` (etapa B4).
+
+### Encaixe
+
+Com `override: { reason, createdBy }` no corpo do `POST /appointments`, a marcação é um encaixe:
+
+- ignora a antecedência mínima, o horizonte, o expediente e os bloqueios;
+- **não** ignora a sobreposição: em cima de outra consulta continua dando 409;
+- o motivo precisa de pelo menos 5 caracteres, sem contar os espaços das pontas; sem ele, 400;
+- grava `isOverride`, `overrideReason` e `createdBy` na consulta e uma linha no `audit_log` (quem,
+  quando, o quê, por quê), na mesma transação: não existe encaixe sem registro;
+- a disponibilidade pública não muda: o encaixe não abre horário para os outros.
+
+A API não tem login, então `createdBy` vem no próprio pedido. Com autenticação, viria do usuário
+logado.
 
 ## Front (agenda)
 
@@ -142,16 +167,17 @@ vezes, com a máquina em `TZ=UTC` e em `TZ=Asia/Tokyo`: o resultado só pode dep
 
 O que cada suíte prova:
 
-- **`packages/shared`** (72 testes, `bun test`): as regras puras, com um "agora" fixo.
+- **`packages/shared`** (80 testes, `bun test`): as regras puras, com um "agora" fixo.
   - Motor: as 4 regras do horário livre e a ordem dos motivos, os casos do enunciado (consulta que
     passa do fim do expediente, bloqueio de meio período, cancelada liberando o horário,
     antecedência e horizonte), a duração por serviço e o fuso: clínica em Manaus e os dias de troca
-    do horário de verão em Nova York.
+    do horário de verão em Nova York. No encaixe, só a sobreposição vale.
   - Menu ⋯: os 5 status, com o horário no futuro, no instante do início e no passado.
-- **`apps/api`** (55 testes, `bun test` + Postgres no banco `analu_test`, recriado sozinho): a API
+- **`apps/api`** (67 testes, `bun test` + Postgres no banco `analu_test`, recriado sozinho): a API
   com banco de verdade. Respostas 201, 409 e 422 com o motivo, 404 e 400; cancelar devolve o
   horário à disponibilidade; a constraint de exclusão; 20 marcações simultâneas resultando em uma
-  só; a clínica em Manaus; o seed; a OpenAPI.
+  só; a clínica em Manaus; o seed; a OpenAPI. O encaixe: aceito fora das regras e auditado, 409 em
+  cima de outra consulta, 400 sem motivo, 10 encaixes simultâneos resultando em um só.
 - **`apps/web`** (205 testes, Vitest + jsdom + Testing Library + user-event):
   - o menu ⋯ como o usuário usa: cada tecla, pulo dos desabilitados, foco devolvido ao ⋯, clique
     fora, atributos ARIA;
@@ -189,7 +215,9 @@ Hard core
 - [x] Fuso horário de verdade: testes com a clínica em `America/Manaus` (inclusive perto da
       meia-noite UTC) e em `America/New_York` nos dois dias de troca do horário de verão. O CI roda
       todos os testes com a máquina em `TZ=UTC` e em `TZ=Asia/Tokyo`.
-- [ ] Encaixe. Não feito.
+- [x] Encaixe: `override: { reason, createdBy }` no `POST /appointments` ignora antecedência,
+      horizonte, expediente e bloqueios, mas não a sobreposição (409). Grava quem fez e por quê na
+      consulta e no `audit_log`, na mesma transação. Motivo com menos de 5 caracteres dá 400.
 
 ### Front: agenda com dropdown
 
@@ -248,6 +276,11 @@ O registro completo, com as alternativas descartadas, está em [`docs/decisoes.m
 - **Sem marcação dupla: constraint de exclusão no Postgres.** A checagem em código dá a mensagem
   amigável; a constraint garante sob concorrência (`23P01` vira 409). Horário ocupado é 409; as
   outras recusas são 422.
+- **Encaixe:** fura as regras da agenda, mas não a sobreposição: duas consultas no mesmo horário
+  não cabem, e a constraint barraria de qualquer jeito. Consulta e `audit_log` gravam na mesma
+  transação, que trava a linha do profissional para pedidos simultâneos não darem deadlock. O
+  `audit_log` não guarda o nome do paciente: a tabela nunca muda, e um dado pessoal ali não
+  poderia ser apagado.
 - **Fuso:** o banco guarda instantes em `timestamptz` (UTC). Toda conta de "dia" usa a zona IANA
   da clínica, com Luxon, nunca com `Date`. O horizonte conta dias de calendário da clínica. No
   front, "já passou" é `startsAt <= now`: no instante do início a consulta já começou.
@@ -271,12 +304,9 @@ O registro completo, com as alternativas descartadas, está em [`docs/decisoes.m
 ## O que ficou de fora e por quê
 
 Segui o que o enunciado recomenda: entregar o básico dos dois desafios bem feito, testado e
-explicado antes dos extras. Depois vieram todos os bônus dos dois desafios e o hard core de fuso
-horário. Ficaram de fora os itens mais caros, para não atrasar a entrega:
+explicado antes dos extras. Depois vieram todos os bônus dos dois desafios e o hard core do back
+(fuso horário e encaixe). Ficaram de fora:
 
-- **Back, encaixe:** o schema já tem as colunas (`is_override`, `override_reason`) e a tabela
-  `audit_log`, mas a rota não aceita encaixe. Faltam a validação do motivo, a gravação com
-  auditoria e os testes.
 - **Front, e2e (hard core):** o teste com Playwright só com teclado e a checagem de acessibilidade
   com axe. O comportamento de teclado do menu ⋯ está coberto nos testes de componente (cada tecla,
   foco devolvido), mas não num navegador de verdade rodando sozinho; o layout de celular foi
@@ -297,8 +327,8 @@ Usei o Claude Code (Anthropic) no desafio inteiro, como par de programação.
   pequenos. As decisões vão para o `docs/decisoes.md` (o quê, por quê, alternativa descartada), e
   é por ele que eu estudo para explicar cada linha.
 - **Teste antes da correção.** Nos bugs, o teste é escrito primeiro e precisa falhar pelo motivo
-  certo. Foi assim com a marcação simultânea que devolvia 500 em vez de 409 e com o foco que se
-  perdia ao remarcar para outro dia.
+  certo. Foi assim com a marcação simultânea que devolvia 500 em vez de 409, com o deadlock que a
+  transação do encaixe criou e com o foco que se perdia ao remarcar para outro dia.
 - **Conferência fora dos testes.** O projeto foi rodado no navegador de verdade (onde apareceu a
   perda de foco) e num clone limpo do GitHub (onde apareceu o timeout dos testes da API com os
   pacotes em paralelo).

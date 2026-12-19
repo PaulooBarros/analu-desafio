@@ -986,6 +986,10 @@ de posicionamento.
 - **Não precisa de retry:** a falha já é a resposta (409).
 - Só esperam um pelo outro os pedidos que conflitam de verdade. Profissionais e horários
   diferentes seguem em paralelo.
+- **Atualização na B7:** com muitos pedidos ao mesmo tempo, os que esperam podem esperar uns pelos
+  outros, e o Postgres aborta alguns com deadlock. Isso apareceu quando a marcação passou a gravar
+  numa transação (consulta e auditoria do encaixe). A correção, que trava a linha do profissional
+  dentro da transação, está na etapa B7.
 
 ### Alternativas descartadas
 
@@ -995,6 +999,9 @@ de posicionamento.
   - Para funcionar, teria que travar outra linha, por exemplo a do profissional. Isso enfileira
     todas as marcações do profissional, mesmo sem conflito.
   - E todo caminho que grava consulta teria que lembrar de travar.
+  - **Atualização na B7:** a trava na linha do profissional entrou depois, mas não como garantia.
+    Ela só põe em fila os pedidos do mesmo profissional, para evitar deadlock. Quem garante que não
+    há marcação dupla continua sendo a constraint.
 - **Advisory lock** (`pg_advisory_xact_lock` por profissional): a mesma ideia, com os mesmos
   problemas. É uma convenção que todo código precisa seguir, e não protege contra SQL direto.
 - **Transação `SERIALIZABLE`:**
@@ -1480,3 +1487,131 @@ Ponto de partida, olhando a tela em 360 px:
 - **Desktop (1280 px):** continua com a grade de 7 dias e controles de 40 px.
 - O jsdom não calcula layout, então nada disso entra nos testes automáticos. Isso fica para o e2e
   (F8).
+
+## Etapa B7 — Encaixe
+
+### O que é
+
+- O `POST /appointments` aceita `override: { reason, createdBy }`.
+- Com ele, a marcação ignora as regras 1 a 3: antecedência e horizonte, expediente, bloqueio.
+- A regra 4 continua: em cima de outra consulta, 409 "horário já ocupado".
+- Grava na consulta `is_override = true`, `override_reason` e `created_by`, e uma linha no
+  `audit_log`:
+  - `actor`: quem fez (o `createdBy`);
+  - `occurred_at`: quando, pelo relógio injetado (nos testes, o "agora" fixo);
+  - `action`: `"appointment.override"`, e `entity_id`: o id da consulta;
+  - `details`: o motivo, o profissional, o início e o fim.
+- A disponibilidade pública não muda. O encaixe ocupa o horário dele, como qualquer consulta, mas
+  não abre horário para ninguém.
+
+### Decisões
+
+- **A sobreposição continua proibida.**
+  - **Por quê:** o encaixe existe para a clínica atender fora das regras da agenda (num domingo,
+    na hora do almoço). Não existe para atender duas pessoas ao mesmo tempo. E a constraint do
+    banco barraria de qualquer jeito.
+  - **Alternativa descartada:** deixar o encaixe sobrepor. Exigiria abrir uma exceção na
+    constraint (`WHERE NOT is_override`), e a garantia contra marcação dupla deixaria de valer
+    justamente nos encaixes.
+- **A regra fica no `checkSlot`, com `isOverride`.**
+  - **Por quê:** a ordem das regras continua num lugar só. No encaixe, as três primeiras não
+    rodam e só a sobreposição é checada. Continua função pura, testada sem banco.
+  - **Alternativa descartada:** a API chamar só a checagem de sobreposição quando houver encaixe.
+    A regra ficaria espalhada entre o shared e a API, e a API teria de saber quais regras existem.
+- **`createdBy` vem no corpo do pedido.**
+  - **Por quê:** a API não tem login, e é o que a etapa pede.
+  - **Limitação:** hoje quem chama pode escrever qualquer nome. Com autenticação, o autor viria do
+    usuário logado, e não do corpo.
+- **O motivo precisa de pelo menos 5 caracteres, contados sem os espaços das pontas.** Cinco
+  espaços dão 400. O máximo é 500, para ninguém gravar um texto enorme numa tabela que nunca é
+  limpa.
+- **Consulta e auditoria na mesma transação.**
+  - **Por quê:** se a auditoria falhar, a consulta também não entra. Não pode existir encaixe sem
+    o registro de quem fez e por quê.
+  - **Alternativa descartada:** gravar a auditoria depois, fora da transação. Uma falha entre os
+    dois inserts deixaria um encaixe sem registro.
+- **O `audit_log` não guarda o nome do paciente.**
+  - **Por quê:** a tabela só recebe insert e nunca muda. Um dado pessoal gravado ali não poderia
+    ser apagado depois, se o paciente pedir (LGPD). O `entity_id` já liga o registro à consulta.
+  - O teste confere os `details` exatos, então o nome não volta sem alguém perceber.
+
+### O deadlock que a transação criou
+
+- **O que apareceu:** com a transação, os testes da API falharam numa rodada com
+  `deadlock detected` (erro `40P01`), "while checking exclusion constraint", e o teste estourou
+  o limite de 5 s.
+- **Medido**, rodando `override.test.ts` e `concurrency.test.ts` várias vezes seguidas:
+
+  | Versão                                                | Rodadas com falha | Observação                                                     |
+  | ----------------------------------------------------- | ----------------- | -------------------------------------------------------------- |
+  | insert sozinho, sem transação (antes da B7)           | 0 de 15           | só `concurrency.test.ts`; 1,1 a 1,5 s por rodada               |
+  | transação, sem trava                                  | 9 de 15           | falhou até o teste antigo dos 20 pedidos; rodadas de 10 a 17 s |
+  | transação que começa travando a linha do profissional | 0 de 30           | nas 15 rodadas medidas teste a teste, nenhum passou de 0,41 s  |
+
+- **Por que acontece:**
+  - O Postgres confere a constraint de exclusão logo depois de pôr a linha nova no índice. Se
+    acha uma linha conflitante de uma transação ainda aberta, espera essa transação terminar.
+  - Com vários pedidos ao mesmo tempo, A pode esperar B enquanto B espera A. O Postgres percebe
+    depois de 1 s (`deadlock_timeout`) e aborta um deles com `40P01`.
+  - O código só tratava o `23P01`, então o abortado virava 500.
+  - Com a transação, a vencedora fica aberta por mais tempo (o insert da auditoria e o `COMMIT`),
+    e mais pedidos se acumulam esperando. Sem transação, isso não apareceu em 15 rodadas.
+- **A correção:** a transação começa com `SELECT ... FROM professionals WHERE id = ... FOR UPDATE`
+  (`lockProfessional`).
+  - O segundo pedido para o mesmo profissional espera o primeiro terminar antes de inserir.
+  - Quando ele insere, a consulta do primeiro já está gravada: a constraint responde `23P01` na
+    hora, e a API devolve 409.
+- **O que muda em relação à B4:**
+  - A B4 descartou travar o profissional como garantia. Continua descartado: a garantia é a
+    constraint, que protege até quem grava sem passar pela trava.
+  - O custo que a B4 apontou existe: marcações do mesmo profissional entram em fila, mesmo sem
+    conflito. A fila dura o tempo da transação, alguns milissegundos. Profissionais diferentes
+    seguem em paralelo.
+- **Alternativas descartadas:**
+  - **Tratar o `40P01` como 409:** a resposta ficaria certa, mas cada deadlock custa 1 s de
+    espera, e eles se encadeiam. Foram as rodadas de 10 a 17 s, com testes passando de 5 s.
+  - **Repetir a transação depois do deadlock:** o mesmo segundo de espera antes de cada nova
+    tentativa, mais um laço para explicar.
+  - **Gravar a auditoria fora da transação:** voltaria ao insert sozinho, mas uma falha entre os
+    dois inserts deixaria um encaixe sem registro.
+
+### Testes
+
+- **Regra pura (`check-slot.test.ts`, 8 testes novos):**
+  - o encaixe é aceito antes da antecedência mínima, depois do horizonte, no domingo, na hora do
+    almoço, no Carnaval e na reunião (bloqueio de meio período);
+  - o encaixe em cima de outra consulta é recusado;
+  - sem `isOverride`, nada muda.
+- **API (`apps/api/test/api/override.test.ts`, 12 testes):**
+  - **Domingo com encaixe:** 201 com `isOverride`, motivo e autor, e uma linha de auditoria
+    conferida campo a campo.
+  - **O mesmo pedido sem encaixe:** 422, sem nenhuma auditoria.
+  - **Antecedência, Carnaval e almoço com encaixe:** 201.
+  - **Encaixe em cima de outra consulta:** 409, sem nenhuma auditoria.
+  - **10 encaixes simultâneos no mesmo horário:** 1 de 201, 9 de 409 e 1 linha de auditoria (foi
+    este teste que mostrou o deadlock).
+  - **400 sem auditoria:** sem motivo, com motivo curto, com motivo só de espaços e sem autor.
+  - **A disponibilidade do dia** continua com os mesmos 16 horários depois de um encaixe no almoço.
+
+### Os testes pegam erro de verdade
+
+Quebrei o código de propósito, uma coisa de cada vez:
+
+| Quebra                                               | Resultado                                                                               |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| o domínio não repassa o `isOverride` ao `checkSlot`  | 5 testes da API falham (422 no lugar de 201)                                            |
+| no encaixe, o `checkSlot` pula também a sobreposição | o teste da regra pura falha; os da API passam, porque a constraint barra a sobreposição |
+| a auditoria não é gravada                            | 2 testes falham                                                                         |
+| o motivo não é gravado na consulta                   | 1 teste falha                                                                           |
+| o motivo sem o `trim`                                | o teste dos cinco espaços falha                                                         |
+| a transação sem a trava do profissional              | 9 de 15 rodadas falham com deadlock (tabela acima)                                      |
+
+A segunda linha mostra as duas camadas trabalhando: se a regra pura errar, o banco ainda segura;
+o teste da regra pura existe para o erro não passar despercebido.
+
+Conferido antes do commit:
+
+- a suíte inteira com `TZ=UTC` e com `TZ=Asia/Tokyo` (shared 80, API 67, web 205), além de lint,
+  typecheck e formatação;
+- o exemplo de `curl` do README, rodado no banco de teste com o relógio real: 422 sem `override`,
+  201 com ele, 409 ao repetir e 400 com motivo curto.
