@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { scrollLeftToReveal } from "../day-strip-scroll";
 import {
   formatAppointmentCount,
@@ -21,6 +21,7 @@ const FOCUS_RING_SPACE = 4;
 
 export function DayStrip({ days, counts, selectedDay, today, onSelect }: DayStripProps) {
   const stripRef = useRef<HTMLDivElement>(null);
+  const descriptionIdPrefix = useId();
 
   // No celular a faixa rola de lado: o dia selecionado (escolhido aqui, pela semana ou pela URL)
   // sempre aparece inteiro. Só a faixa rola; a página fica parada.
@@ -49,17 +50,23 @@ export function DayStrip({ days, counts, selectedDay, today, onSelect }: DayStri
         const isSelected = day === selectedDay;
         const isToday = day === today;
         const count = counts?.[day];
-        // O visual é abreviado ("qua 3"); o leitor de tela ouve o dia completo e a contagem.
+        const weekday = formatWeekdayShort(day);
+        const dayOfMonth = formatDayOfMonth(day);
+        // O nome é o que está escrito no botão, na mesma ordem ("qua 3, 3 consultas"): quem usa
+        // comando de voz fala o que vê (WCAG 2.5.3). A data por extenso vai na descrição, que o
+        // leitor de tela lê logo depois do nome.
         const label =
           count === undefined
-            ? formatDayName(day)
-            : `${formatDayName(day)}, ${formatAppointmentCount(count)}`;
+            ? `${weekday} ${dayOfMonth}`
+            : `${weekday} ${dayOfMonth}, ${formatAppointmentCount(count)}`;
+        const descriptionId = `${descriptionIdPrefix}-${day}`;
 
         return (
           <button
             key={day}
             type="button"
             aria-label={label}
+            aria-describedby={descriptionId}
             aria-pressed={isSelected}
             aria-current={isToday ? "date" : undefined}
             onClick={() => onSelect(day)}
@@ -67,8 +74,10 @@ export function DayStrip({ days, counts, selectedDay, today, onSelect }: DayStri
             // tela anuncia não têm como ficar diferentes.
             className={`flex min-w-12 flex-1 shrink-0 snap-start flex-col items-center gap-0.5 rounded-lg border px-1 py-2 sm:min-w-0 sm:py-3 ${dayStyle(isSelected, isToday)}`}
           >
-            <span className="text-xs font-medium uppercase">{formatWeekdayShort(day)}</span>
-            <span className="text-xl font-semibold tabular-nums">{formatDayOfMonth(day)}</span>
+            {/* Os {" "} separam as palavras no texto do botão ("qua 3 3 consultas", e não
+                "qua33 consultas"); no layout em coluna (flex) eles não aparecem. */}
+            <span className="text-xs font-medium uppercase">{weekday}</span>{" "}
+            <span className="text-xl font-semibold tabular-nums">{dayOfMonth}</span>{" "}
             <span className="text-xs tabular-nums">
               {count === undefined ? (
                 "–"
@@ -78,6 +87,9 @@ export function DayStrip({ days, counts, selectedDay, today, onSelect }: DayStri
                   <span className="hidden sm:inline">{formatAppointmentCount(count)}</span>
                 </>
               )}
+            </span>
+            <span id={descriptionId} hidden>
+              {formatDayName(day)}
             </span>
           </button>
         );

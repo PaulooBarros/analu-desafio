@@ -161,11 +161,11 @@ describe("AgendaScreen", () => {
     renderAgenda();
     await screen.findByText("João Souza");
 
-    const today = dayButton(/quarta-feira, 3 de fevereiro/);
+    const today = dayButton(/^qua 3\b/);
     expect(today).toHaveAttribute("aria-pressed", "true");
     expect(today).toHaveAttribute("aria-current", "date");
 
-    const monday = dayButton(/segunda-feira, 1 de fevereiro/);
+    const monday = dayButton(/^seg 1\b/);
     expect(monday).toHaveAttribute("aria-pressed", "false");
     expect(monday).not.toHaveAttribute("aria-current");
 
@@ -175,21 +175,22 @@ describe("AgendaScreen", () => {
   test("a faixa mostra quantas consultas cada dia tem", async () => {
     renderAgenda();
 
-    expect(
-      await screen.findByRole("button", { name: "quarta-feira, 3 de fevereiro, 3 consultas" }),
-    ).toBeInTheDocument();
-    expect(dayButton(/^segunda-feira, 1 de fevereiro, 1 consulta$/)).toBeInTheDocument();
-    expect(dayButton(/^terça-feira, 2 de fevereiro, 0 consultas$/)).toBeInTheDocument();
+    // O nome é o texto do botão (quem usa comando de voz fala o que vê); a data por extenso
+    // vem na descrição, para o leitor de tela.
+    const wednesday = await screen.findByRole("button", { name: "qua 3, 3 consultas" });
+    expect(wednesday).toHaveAccessibleDescription("quarta-feira, 3 de fevereiro");
+    expect(dayButton(/^seg 1, 1 consulta$/)).toBeInTheDocument();
+    expect(dayButton(/^ter 2, 0 consultas$/)).toBeInTheDocument();
   });
 
   test("clicar num dia seleciona o dia e lista as consultas dele", async () => {
     const { user } = renderAgenda();
     await screen.findByText("João Souza");
 
-    await user.click(dayButton(/segunda-feira, 1 de fevereiro/));
+    await user.click(dayButton(/^seg 1\b/));
 
-    expect(dayButton(/segunda-feira, 1 de fevereiro/)).toHaveAttribute("aria-pressed", "true");
-    expect(dayButton(/quarta-feira, 3 de fevereiro/)).toHaveAttribute("aria-pressed", "false");
+    expect(dayButton(/^seg 1\b/)).toHaveAttribute("aria-pressed", "true");
+    expect(dayButton(/^qua 3\b/)).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("heading", { name: "segunda-feira, 1 de fevereiro" })).toBeVisible();
     expect(screen.getByText("Bruno Dias")).toBeInTheDocument();
     expect(screen.queryByText("João Souza")).not.toBeInTheDocument();
@@ -199,7 +200,7 @@ describe("AgendaScreen", () => {
     const { user } = renderAgenda();
     await screen.findByText("João Souza");
 
-    await user.click(dayButton(/terça-feira, 2 de fevereiro/));
+    await user.click(dayButton(/^ter 2\b/));
 
     expect(screen.getByText("Nenhuma consulta neste dia")).toBeInTheDocument();
   });
@@ -217,10 +218,10 @@ describe("AgendaScreen", () => {
     expect(
       screen.getByRole("button", { name: "Ações da consulta de Paciente da Noite às 22:30" }),
     ).toBeInTheDocument();
-    expect(dayButton(/segunda-feira, 1 de fevereiro, 1 consulta$/)).toBeInTheDocument();
-    expect(dayButton(/terça-feira, 2 de fevereiro, 0 consultas$/)).toBeInTheDocument();
+    expect(dayButton(/^seg 1, 1 consulta$/)).toBeInTheDocument();
+    expect(dayButton(/^ter 2, 0 consultas$/)).toBeInTheDocument();
 
-    await user.click(dayButton(/terça-feira, 2 de fevereiro/));
+    await user.click(dayButton(/^ter 2\b/));
     expect(await screen.findByText("Nenhuma consulta neste dia")).toBeInTheDocument();
   });
 
@@ -235,7 +236,7 @@ describe("AgendaScreen", () => {
     expect(screen.getByRole("heading", { name: "quarta-feira, 10 de fevereiro" })).toBeVisible();
     expect(await screen.findByText("Nenhuma consulta neste dia")).toBeInTheDocument();
 
-    await user.click(dayButton(/segunda-feira, 8 de fevereiro/));
+    await user.click(dayButton(/^seg 8\b/));
     expect(screen.getByText("Carla Nunes")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Semana anterior" }));
@@ -244,7 +245,7 @@ describe("AgendaScreen", () => {
 
     await user.click(screen.getByRole("button", { name: "Hoje" }));
     expect(screen.getByText("1 a 7 de fevereiro de 2027")).toBeInTheDocument();
-    expect(dayButton(/quarta-feira, 3 de fevereiro/)).toHaveAttribute("aria-pressed", "true");
+    expect(dayButton(/^qua 3\b/)).toHaveAttribute("aria-pressed", "true");
   });
 
   test("o filtro de profissional muda a contagem dos dias e a lista", async () => {
@@ -254,8 +255,8 @@ describe("AgendaScreen", () => {
     await user.click(screen.getByRole("combobox", { name: "Profissional" }));
     await user.click(screen.getByRole("option", { name: "Dr. Rafael Fictício" }));
 
-    expect(dayButton(/quarta-feira, 3 de fevereiro, 1 consulta$/)).toBeInTheDocument();
-    expect(dayButton(/segunda-feira, 1 de fevereiro, 0 consultas$/)).toBeInTheDocument();
+    expect(dayButton(/^qua 3, 1 consulta$/)).toBeInTheDocument();
+    expect(dayButton(/^seg 1, 0 consultas$/)).toBeInTheDocument();
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent("Natália Lima");
@@ -268,8 +269,8 @@ describe("AgendaScreen", () => {
     await user.click(screen.getByRole("combobox", { name: "Status" }));
     await user.click(screen.getByRole("option", { name: "Canceladas" }));
 
-    expect(dayButton(/quarta-feira, 3 de fevereiro, 1 consulta$/)).toBeInTheDocument();
-    expect(dayButton(/segunda-feira, 1 de fevereiro, 0 consultas$/)).toBeInTheDocument();
+    expect(dayButton(/^qua 3, 1 consulta$/)).toBeInTheDocument();
+    expect(dayButton(/^seg 1, 0 consultas$/)).toBeInTheDocument();
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent("Ana Rocha");
@@ -284,7 +285,7 @@ describe("AgendaScreen", () => {
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent("João Souza");
-    expect(dayButton(/quarta-feira, 3 de fevereiro, 3 consultas$/)).toBeInTheDocument();
+    expect(dayButton(/^qua 3, 3 consultas$/)).toBeInTheDocument();
   });
 
   test("busca sem resultado avisa que não achou ninguém", async () => {
@@ -317,7 +318,7 @@ describe("AgendaScreen", () => {
         "Marcar como não compareceu",
       ]);
       expect(items[0]).toHaveAttribute("aria-disabled", "true");
-      expect(items[0]).toHaveAccessibleDescription("Horário já passou");
+      expect(items[0]).toHaveAccessibleName("Confirmar Horário já passou");
       expect(items[3]).not.toHaveAttribute("aria-disabled");
     });
 
@@ -406,7 +407,7 @@ describe("AgendaScreen", () => {
       await screen.findByText("Natália Lima");
       await user.click(screen.getByRole("combobox", { name: "Status" }));
       await user.click(screen.getByRole("option", { name: "Aguardando confirmação" }));
-      expect(dayButton(/quarta-feira, 3 de fevereiro, 1 consulta$/)).toBeInTheDocument();
+      expect(dayButton(/^qua 3, 1 consulta$/)).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
       await user.click(screen.getByRole("menuitem", { name: "Cancelar" }));
@@ -414,7 +415,7 @@ describe("AgendaScreen", () => {
 
       // Ainda sem resposta do servidor.
       expect(
-        await screen.findByRole("button", { name: /quarta-feira, 3 de fevereiro, 0 consultas$/ }),
+        await screen.findByRole("button", { name: /^qua 3, 0 consultas$/ }),
       ).toBeInTheDocument();
       response.resolve({ ...APPOINTMENTS_BY_WEEK["2027-02-01"]![3]!, status: "cancelled" });
     });
@@ -552,8 +553,8 @@ describe("AgendaScreen", () => {
         ),
       ).toBeInTheDocument();
       expect(screen.queryByText("Natália Lima")).not.toBeInTheDocument();
-      expect(dayButton(/quarta-feira, 3 de fevereiro, 2 consultas$/)).toBeInTheDocument();
-      expect(dayButton(/quinta-feira, 4 de fevereiro, 1 consulta$/)).toBeInTheDocument();
+      expect(dayButton(/^qua 3, 2 consultas$/)).toBeInTheDocument();
+      expect(dayButton(/^qui 4, 1 consulta$/)).toBeInTheDocument();
       // O ⋯ da Natália saiu da lista junto com ela; o foco não pode se perder no body.
       expect(screen.getByRole("heading", { name: "quarta-feira, 3 de fevereiro" })).toHaveFocus();
     });
@@ -609,7 +610,7 @@ describe("AgendaScreen", () => {
       const { user, lastUrlUpdate } = renderAgenda();
       await screen.findByText("João Souza");
 
-      await user.click(dayButton(/segunda-feira, 1 de fevereiro/));
+      await user.click(dayButton(/^seg 1\b/));
       await waitFor(() => expect(lastUrlUpdate().queryString).toBe("?dia=2027-02-01"));
       // Trocar de dia ou de filtro cria uma entrada no histórico: o "voltar" do navegador desfaz.
       expect(lastUrlUpdate().options.history).toBe("push");

@@ -73,33 +73,31 @@ export function MenuButton<T extends string>({ label, items, onSelect }: MenuBut
             onKeyDown={onMenuKeyDown}
             className="fixed top-0 left-0 z-50 w-64 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
           >
-            {items.map((item, index) => {
-              const labelId = `${menuId}-${index}-label`;
-              const reasonId = `${menuId}-${index}-reason`;
-              return (
-                <div
-                  key={item.id}
-                  ref={setItemRef(index)}
-                  role="menuitem"
-                  tabIndex={-1}
-                  // Nome = só o rótulo; o motivo do bloqueio vira a descrição do item.
-                  aria-labelledby={labelId}
-                  aria-disabled={item.disabled || undefined}
-                  aria-describedby={item.disabled ? reasonId : undefined}
-                  onClick={() => onItemClick(index)}
-                  onFocus={() => onItemFocus(index)}
-                  onPointerMove={() => onItemPointerMove(index)}
-                  className={`flex flex-col gap-0.5 rounded-md px-3 py-2 text-sm focus-visible:-outline-offset-2 ${itemStyle(item)}`}
-                >
-                  <span id={labelId}>{item.label}</span>
-                  {item.disabled && (
-                    <span id={reasonId} className="text-xs text-slate-500">
-                      {item.reasonIfDisabled}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
+            {items.map((item, index) => (
+              <div
+                key={item.id}
+                ref={setItemRef(index)}
+                role="menuitem"
+                tabIndex={-1}
+                // Sem aria-label: o nome do item é o texto dele. No desabilitado, o motivo está
+                // escrito no item e entra no nome ("Confirmar Horário já passou"): todo texto
+                // visível faz parte do nome (WCAG 2.5.3).
+                aria-disabled={item.disabled || undefined}
+                onClick={() => onItemClick(index)}
+                onFocus={() => onItemFocus(index)}
+                onPointerMove={() => onItemPointerMove(index)}
+                className={`flex flex-col gap-0.5 rounded-md px-3 py-2 text-sm focus-visible:-outline-offset-2 ${itemStyle(item)}`}
+              >
+                <span>{item.label}</span>
+                {/* O {" "} separa rótulo e motivo no nome; no layout em coluna ele não aparece. */}
+                {item.disabled && (
+                  <>
+                    {" "}
+                    <span className="text-xs text-slate-500">{item.reasonIfDisabled}</span>
+                  </>
+                )}
+              </div>
+            ))}
           </div>,
           document.body,
         )}

@@ -64,15 +64,16 @@ describe("MenuButton: atributos ARIA", () => {
     expect(button).toHaveAttribute("aria-controls", menu().id);
     expect(screen.getByRole("menu", { name: LABEL })).toBeInTheDocument();
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
-      "ConfirmarHorário já passou",
+      "Confirmar Horário já passou",
       "Remarcar",
-      "CancelarConsulta cancelada",
+      "Cancelar Consulta cancelada",
       "Marcar como realizada",
-      "Marcar como não compareceuPaciente não compareceu",
+      "Marcar como não compareceu Paciente não compareceu",
     ]);
-    // Desabilitado continua visível e lido, com o motivo como descrição.
-    expect(item("Confirmar")).toHaveAttribute("aria-disabled", "true");
-    expect(item("Confirmar")).toHaveAccessibleDescription("Horário já passou");
+    // Desabilitado continua visível e lido. O nome é tudo o que está escrito no item, motivo
+    // incluído (WCAG 2.5.3: o texto visível faz parte do nome).
+    expect(item("Confirmar Horário já passou")).toHaveAttribute("aria-disabled", "true");
+    expect(item("Remarcar")).toHaveAccessibleName("Remarcar");
     expect(item("Remarcar")).not.toHaveAttribute("aria-disabled");
   });
 
@@ -160,7 +161,7 @@ describe("MenuButton: navegar no menu", () => {
     await user.hover(item("Marcar como realizada"));
     expect(item("Marcar como realizada")).toHaveFocus();
 
-    await user.hover(item("Cancelar"));
+    await user.hover(item("Cancelar Consulta cancelada"));
     expect(item("Marcar como realizada")).toHaveFocus();
   });
 });
@@ -258,7 +259,7 @@ describe("MenuButton: escolher uma ação", () => {
     const { user, onSelect, button } = setup();
     await user.click(button);
 
-    await user.click(item("Cancelar"));
+    await user.click(item("Cancelar Consulta cancelada"));
 
     expect(onSelect).not.toHaveBeenCalled();
     expect(button).toHaveAttribute("aria-expanded", "true");
