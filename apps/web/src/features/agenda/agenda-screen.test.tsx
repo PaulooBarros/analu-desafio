@@ -1,6 +1,6 @@
 import type { Appointment } from "@analu/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DateTime } from "luxon";
 import { describe, expect, test, vi } from "vitest";
@@ -84,6 +84,16 @@ function createStubApi() {
         .find((a) => a.id === id);
       if (!found) throw new Error("Consulta não encontrada");
       return { ...found, status };
+    }),
+    // Como a API fake: mantém a duração e volta para pendente.
+    reschedule: vi.fn(async (id: string, startsAt: string) => {
+      const found = Object.values(APPOINTMENTS_BY_WEEK)
+        .flat()
+        .find((a) => a.id === id);
+      if (!found) throw new Error("Consulta não encontrada");
+      const duration = DateTime.fromISO(found.endsAt).diff(DateTime.fromISO(found.startsAt));
+      const endsAt = DateTime.fromISO(startsAt).plus(duration).toUTC().toISO()!;
+      return { ...found, startsAt, endsAt, status: "pending" as const };
     }),
   } satisfies AgendaApi;
 }
@@ -291,6 +301,85 @@ describe("AgendaScreen", () => {
         "Não foi possível atualizar a consulta de Natália Lima",
       );
       expect(within(nataliaItem()).getByText("Aguardando confirmação")).toBeInTheDocument();
+    });
+
+    test("Remarcar abre o modal; salvar muda o horário na lista e devolve o foco ao ⋯", async () => {
+      const { api, user } = renderAgenda();
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Remarcar" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Remarcar consulta de Natália Lima" });
+      const timeField = within(dialog).getByLabelText("Novo horário");
+      await user.clear(timeField);
+      await user.type(timeField, "16:00");
+      await user.click(within(dialog).getByRole("button", { name: "Remarcar" }));
+
+      // 16:00 em São Paulo = 19:00 UTC.
+      expect(api.reschedule).toHaveBeenCalledWith("natalia", "2027-02-03T19:00:00.000Z");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      // A lista continua em ordem de horário: Natália agora vem depois da Ana (14:00).
+      const items = screen.getAllByRole("listitem");
+      expect(items[2]).toHaveTextContent(/16:00.*Natália Lima/);
+      expect(
+        screen.getByRole("button", { name: "Ações da consulta de Natália Lima às 16:00" }),
+      ).toHaveFocus();
+    });
+
+    test("remarcar para outro dia: a consulta sai da lista, aparece o aviso e o foco vai para o título do dia", async () => {
+      const { user } = renderAgenda();
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Remarcar" }));
+      const dialog = screen.getByRole("dialog");
+      await user.clear(within(dialog).getByLabelText("Nova data"));
+      await user.type(within(dialog).getByLabelText("Nova data"), "2027-02-04");
+      await user.click(within(dialog).getByRole("button", { name: "Remarcar" }));
+
+      expect(
+        await screen.findByText(
+          "Consulta de Natália Lima remarcada para quinta-feira, 4 de fevereiro, às 10:00.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Natália Lima")).not.toBeInTheDocument();
+      expect(dayButton(/quarta-feira, 3 de fevereiro, 2 consultas$/)).toBeInTheDocument();
+      expect(dayButton(/quinta-feira, 4 de fevereiro, 1 consulta$/)).toBeInTheDocument();
+      // O ⋯ da Natália saiu da lista junto com ela; o foco não pode se perder no body.
+      expect(screen.getByRole("heading", { name: "quarta-feira, 3 de fevereiro" })).toHaveFocus();
+    });
+
+    test("se a remarcação for recusada, o modal continua aberto com o motivo", async () => {
+      const api = createStubApi();
+      api.reschedule.mockRejectedValueOnce(new Error("horário já ocupado"));
+      const { user } = renderAgenda(api);
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Remarcar" }));
+      const dialog = screen.getByRole("dialog");
+      await user.clear(within(dialog).getByLabelText("Novo horário"));
+      await user.type(within(dialog).getByLabelText("Novo horário"), "16:00");
+      await user.click(within(dialog).getByRole("button", { name: "Remarcar" }));
+
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        "Não foi possível remarcar: horário já ocupado",
+      );
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+
+    test("fechar o modal sem salvar não muda nada e devolve o foco ao ⋯", async () => {
+      const { api, user } = renderAgenda();
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Remarcar" }));
+      await user.keyboard("{Escape}");
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(api.reschedule).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: NATALIA_MENU })).toHaveFocus();
     });
   });
 

@@ -7,7 +7,7 @@ import type { FakeApi, ProfessionalSummary } from "@/lib/fake-api";
 /** O que a tela da agenda usa da API. Os testes passam um objeto só com estas funções. */
 export type AgendaApi = Pick<
   FakeApi,
-  "listAppointments" | "listProfessionals" | "listServices" | "updateStatus"
+  "listAppointments" | "listProfessionals" | "listServices" | "updateStatus" | "reschedule"
 >;
 
 export type AgendaData =

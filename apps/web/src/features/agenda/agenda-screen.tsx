@@ -3,13 +3,14 @@
 // Tela da agenda: guarda o estado (dia, filtros, busca), busca os dados e monta as partes.
 // As contas ficam nas funções puras (week, filters, format); aqui só as chamamos.
 import type { Appointment, MenuActionId } from "@analu/shared";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { CLINIC_TIMEZONE } from "@/lib/clinic";
 import type { Now } from "@/lib/clock";
 import { EmptyState, ErrorState, LoadingState } from "./components/agenda-states";
 import { AppointmentList } from "./components/appointment-list";
 import { DayStrip } from "./components/day-strip";
 import { FilterBar } from "./components/filter-bar";
+import { RescheduleDialog } from "./components/reschedule-dialog";
 import { SearchField } from "./components/search-field";
 import { WeekNavigation } from "./components/week-navigation";
 import {
@@ -19,9 +20,9 @@ import {
   searchByPatient,
   type AgendaFilters,
 } from "./filters";
-import { formatDayName } from "./format";
+import { formatDayName, formatTime } from "./format";
 import { useAgendaData, type AgendaApi, type AgendaData } from "./use-agenda-data";
-import { STATUS_FOR_ACTION, useUpdateStatus } from "./use-update-status";
+import { STATUS_FOR_ACTION, useReschedule, useUpdateStatus } from "./use-appointment-mutations";
 import { addWeeks, daysOfWeek, localDateOf, mondayOf } from "./week";
 
 export interface AgendaScreenProps {
@@ -38,16 +39,27 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
   const [selectedDay, setSelectedDay] = useState(today);
   const [filters, setFilters] = useState<AgendaFilters>({ professionalId: "all", status: "all" });
   const [query, setQuery] = useState("");
+  // Consulta com o modal de remarcar aberto, ou null.
+  const [rescheduling, setRescheduling] = useState<Appointment | null>(null);
+  // Aviso de sucesso da última remarcação. Fica até a próxima ação.
+  const [notice, setNotice] = useState<string | null>(null);
   const dayTitleId = useId();
+  // Recebe o foco quando a consulta remarcada sai da lista (o ⋯ que abriu o modal some com ela).
+  const dayTitleRef = useRef<HTMLHeadingElement>(null);
 
   const weekStart = mondayOf(selectedDay);
   const days = daysOfWeek(weekStart);
   const data = useAgendaData(api, weekStart);
   const updateStatus = useUpdateStatus(api);
+  const reschedule = useReschedule(api);
 
   function handleAction(appointment: Appointment, actionId: MenuActionId) {
-    // Remarcar abre um modal para escolher o novo horário: chega na etapa F5.
-    if (actionId === "reschedule") return;
+    setNotice(null);
+    if (actionId === "reschedule") {
+      reschedule.reset(); // o modal abre sem o erro de uma tentativa anterior
+      setRescheduling(appointment);
+      return;
+    }
     updateStatus.mutate({ appointment, status: STATUS_FOR_ACTION[actionId] });
   }
 
@@ -83,7 +95,12 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex items-center gap-2">
             {/* first-letter:uppercase só muda o visual ("Quarta-feira"); o texto segue igual. */}
-            <h2 id={dayTitleId} className="text-lg font-semibold first-letter:uppercase">
+            <h2
+              ref={dayTitleRef}
+              id={dayTitleId}
+              tabIndex={-1}
+              className="text-lg font-semibold first-letter:uppercase"
+            >
               {formatDayName(selectedDay)}
             </h2>
             {selectedDay === today && (
@@ -108,14 +125,52 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
           </p>
         )}
 
-        <DayContent
-          data={data}
-          appointments={dayAppointments}
-          query={query}
-          now={nowInstant}
-          onAction={handleAction}
-        />
+        <div>
+          {/* Região "viva" sempre na página: quando o aviso aparece dentro dela, o leitor de tela
+              o anuncia. Sem gap no pai, a região vazia não ocupa espaço. */}
+          <div aria-live="polite">
+            {notice && (
+              <p className="mb-4 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-900">
+                {notice}
+              </p>
+            )}
+          </div>
+          <DayContent
+            data={data}
+            appointments={dayAppointments}
+            query={query}
+            now={nowInstant}
+            onAction={handleAction}
+          />
+        </div>
       </section>
+
+      {rescheduling && (
+        <RescheduleDialog
+          appointment={rescheduling}
+          now={nowInstant}
+          pending={reschedule.isPending}
+          error={reschedule.isError ? reschedule.error.message : null}
+          onSubmit={(startsAt) =>
+            reschedule.mutate(
+              { appointment: rescheduling, startsAt },
+              // Só fecha quando o servidor aceita; se ele recusar, o motivo aparece no modal.
+              {
+                onSuccess: (updated) => {
+                  setRescheduling(null);
+                  setNotice(
+                    `Consulta de ${updated.patientName} remarcada para ` +
+                      `${formatDayName(localDateOf(updated.startsAt, CLINIC_TIMEZONE))}, ` +
+                      `às ${formatTime(updated.startsAt, CLINIC_TIMEZONE)}.`,
+                  );
+                },
+              },
+            )
+          }
+          onClose={() => setRescheduling(null)}
+          fallbackFocusRef={dayTitleRef}
+        />
+      )}
     </main>
   );
 }
