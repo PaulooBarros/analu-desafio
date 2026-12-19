@@ -78,7 +78,7 @@ function createStubApi() {
     }),
     listProfessionals: vi.fn(async () => PROFESSIONALS),
     listServices: vi.fn(async () => SERVICES),
-    updateStatus: vi.fn(async (id: string, status: StatusChange) => {
+    updateStatus: vi.fn(async (id: string, status: StatusChange): Promise<Appointment> => {
       const found = Object.values(APPOINTMENTS_BY_WEEK)
         .flat()
         .find((a) => a.id === id);
@@ -112,11 +112,25 @@ function renderAgenda(api = createStubApi()) {
 
 const dayButton = (name: RegExp) => screen.getByRole("button", { name });
 
+/** Uma promessa que o teste resolve ou rejeita quando quiser: simula o servidor demorando. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 describe("AgendaScreen", () => {
   test("mostra o carregamento e depois as consultas de hoje, em ordem de horário", async () => {
     renderAgenda();
 
-    expect(screen.getByRole("status")).toHaveTextContent("Carregando consultas");
+    // Há duas regiões role="status" na tela (o carregamento e a dos avisos de falha).
+    expect(screen.getByText("Carregando consultas…").parentElement).toHaveAttribute(
+      "role",
+      "status",
+    );
 
     const items = await screen.findAllByRole("listitem");
     expect(items).toHaveLength(3);
@@ -288,7 +302,55 @@ describe("AgendaScreen", () => {
       expect(screen.getByRole("button", { name: NATALIA_MENU })).toHaveFocus();
     });
 
-    test("se a mudança falhar, avisa e mantém o status de antes", async () => {
+    test("a mudança aparece na hora, antes de o servidor responder (otimista)", async () => {
+      const api = createStubApi();
+      const response = deferred<Appointment>();
+      api.updateStatus.mockReturnValueOnce(response.promise);
+      const { user } = renderAgenda(api);
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Marcar como realizada" }));
+
+      // O servidor ainda não respondeu, e a tela já mostra o status novo.
+      expect(await within(nataliaItem()).findByText("Realizada")).toBeInTheDocument();
+
+      response.resolve({ ...APPOINTMENTS_BY_WEEK["2027-02-01"]![3]!, status: "done" });
+      expect(await within(nataliaItem()).findByText("Realizada")).toBeInTheDocument();
+      expect(screen.queryByRole("status")).toBeEmptyDOMElement();
+    });
+
+    test("se a mudança falhar, a tela volta ao que era e o aviso oferece tentar de novo", async () => {
+      const api = createStubApi();
+      const response = deferred<Appointment>();
+      api.updateStatus.mockReturnValueOnce(response.promise);
+      const { user } = renderAgenda(api);
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Marcar como realizada" }));
+      expect(await within(nataliaItem()).findByText("Realizada")).toBeInTheDocument();
+
+      response.reject(new Error("Falha simulada"));
+
+      expect(await within(nataliaItem()).findByText("Aguardando confirmação")).toBeInTheDocument();
+      const toast = screen.getByRole("status");
+      expect(toast).toHaveTextContent(
+        "Não foi possível marcar a consulta de Natália Lima como realizada. A mudança foi desfeita.",
+      );
+
+      // A segunda tentativa usa a implementação normal do stub, que dá certo.
+      await user.click(within(toast).getByRole("button", { name: "Tentar de novo" }));
+
+      expect(api.updateStatus).toHaveBeenCalledTimes(2);
+      expect(api.updateStatus).toHaveBeenLastCalledWith("natalia", "done");
+      expect(await within(nataliaItem()).findByText("Realizada")).toBeInTheDocument();
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+      // O botão clicado sumiu com o aviso: o foco vai para o título do dia, não para o body.
+      expect(screen.getByRole("heading", { name: "quarta-feira, 3 de fevereiro" })).toHaveFocus();
+    });
+
+    test("fechar o aviso de falha não tenta de novo", async () => {
       const api = createStubApi();
       api.updateStatus.mockRejectedValueOnce(new Error("Falha simulada"));
       const { user } = renderAgenda(api);
@@ -296,11 +358,34 @@ describe("AgendaScreen", () => {
 
       await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
       await user.click(screen.getByRole("menuitem", { name: "Marcar como realizada" }));
+      const toast = screen.getByRole("status");
+      await user.click(await within(toast).findByRole("button", { name: "Fechar aviso" }));
 
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Não foi possível atualizar a consulta de Natália Lima",
-      );
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+      expect(api.updateStatus).toHaveBeenCalledOnce();
       expect(within(nataliaItem()).getByText("Aguardando confirmação")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "quarta-feira, 3 de fevereiro" })).toHaveFocus();
+    });
+
+    test("a contagem da faixa de dias também muda na hora", async () => {
+      const api = createStubApi();
+      const response = deferred<Appointment>();
+      api.updateStatus.mockReturnValueOnce(response.promise);
+      const { user } = renderAgenda(api);
+      await screen.findByText("Natália Lima");
+      await user.click(screen.getByRole("combobox", { name: "Status" }));
+      await user.click(screen.getByRole("option", { name: "Aguardando confirmação" }));
+      expect(dayButton(/quarta-feira, 3 de fevereiro, 1 consulta$/)).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Cancelar" }));
+      await user.click(screen.getByRole("button", { name: "Cancelar consulta" }));
+
+      // Ainda sem resposta do servidor.
+      expect(
+        await screen.findByRole("button", { name: /quarta-feira, 3 de fevereiro, 0 consultas$/ }),
+      ).toBeInTheDocument();
+      response.resolve({ ...APPOINTMENTS_BY_WEEK["2027-02-01"]![3]!, status: "cancelled" });
     });
 
     test("Cancelar pede confirmação; confirmar cancela e devolve o foco ao ⋯", async () => {

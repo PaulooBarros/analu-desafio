@@ -12,26 +12,49 @@ export const STATUS_FOR_ACTION = {
   mark_no_show: "no_show",
 } as const satisfies Record<Exclude<MenuActionId, "reschedule">, StatusChange>;
 
-/**
- * Com a resposta do servidor, troca a consulta nas semanas guardadas no cache: a tela muda sem
- * buscar a semana de novo. (Mudar antes da resposta, a versão otimista, é a etapa F6.)
- */
-function replaceInCache(queryClient: QueryClient, updated: Appointment) {
+/** Uma mudança de status: a consulta como estava na tela e o status escolhido. */
+export interface StatusChangeRequest {
+  appointment: Appointment;
+  status: StatusChange;
+}
+
+/** Troca a consulta (pelo id) em todas as semanas guardadas no cache. */
+function replaceInCache(queryClient: QueryClient, appointment: Appointment) {
   queryClient.setQueriesData<Appointment[]>({ queryKey: ["appointments"] }, (list) =>
-    list?.map((appointment) => (appointment.id === updated.id ? updated : appointment)),
+    list?.map((item) => (item.id === appointment.id ? appointment : item)),
   );
 }
 
-export function useUpdateStatus(api: AgendaApi) {
+/**
+ * Mudança de status otimista: a tela muda na hora e o servidor confirma depois.
+ * Se o servidor falhar, a consulta volta a ser o que era e `onFailure` avisa a tela.
+ */
+export function useUpdateStatus(api: AgendaApi, onFailure: (request: StatusChangeRequest) => void) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ appointment, status }: { appointment: Appointment; status: StatusChange }) =>
+    mutationFn: ({ appointment, status }: StatusChangeRequest) =>
       api.updateStatus(appointment.id, status),
+    onMutate: async ({ appointment, status }) => {
+      // Uma busca da semana que já estava a caminho poderia chegar depois e apagar a mudança.
+      await queryClient.cancelQueries({ queryKey: ["appointments"] });
+      replaceInCache(queryClient, { ...appointment, status });
+    },
+    // Desfaz só esta consulta, voltando à versão que a tela mostrava quando a ação foi escolhida.
+    // Restaurar a lista inteira apagaria outra mudança feita enquanto esta esperava resposta.
+    onError: (_error, request) => {
+      replaceInCache(queryClient, request.appointment);
+      onFailure(request);
+    },
+    // A resposta traz a consulta como o servidor gravou: ela substitui a versão otimista.
     onSuccess: (updated) => replaceInCache(queryClient, updated),
   });
 }
 
+/**
+ * Remarcação: espera o servidor, sem ser otimista. Se ele recusar ("horário já ocupado"), o
+ * motivo aparece no próprio modal, com a pessoa ainda escolhendo o horário.
+ */
 export function useReschedule(api: AgendaApi) {
   const queryClient = useQueryClient();
 

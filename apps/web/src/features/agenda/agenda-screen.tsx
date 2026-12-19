@@ -9,6 +9,7 @@ import type { Now } from "@/lib/clock";
 import { EmptyState, ErrorState, LoadingState } from "./components/agenda-states";
 import { AppointmentList } from "./components/appointment-list";
 import { CancelDialog } from "./components/cancel-dialog";
+import { FailureToast } from "./components/failure-toast";
 import { DayStrip } from "./components/day-strip";
 import { FilterBar } from "./components/filter-bar";
 import { RescheduleDialog } from "./components/reschedule-dialog";
@@ -22,8 +23,14 @@ import {
   type AgendaFilters,
 } from "./filters";
 import { formatDayName, formatTime } from "./format";
+import { statusChangeFailure } from "./labels";
 import { useAgendaData, type AgendaApi, type AgendaData } from "./use-agenda-data";
-import { STATUS_FOR_ACTION, useReschedule, useUpdateStatus } from "./use-appointment-mutations";
+import {
+  STATUS_FOR_ACTION,
+  useReschedule,
+  useUpdateStatus,
+  type StatusChangeRequest,
+} from "./use-appointment-mutations";
 import { addWeeks, daysOfWeek, localDateOf, mondayOf } from "./week";
 
 export interface AgendaScreenProps {
@@ -46,6 +53,8 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
   const [cancelling, setCancelling] = useState<Appointment | null>(null);
   // Aviso de sucesso da última remarcação. Fica até a próxima ação.
   const [notice, setNotice] = useState<string | null>(null);
+  // Mudança de status que falhou (e foi desfeita), para o aviso com "Tentar de novo".
+  const [failedChange, setFailedChange] = useState<StatusChangeRequest | null>(null);
   const dayTitleId = useId();
   // Recebe o foco quando a consulta sai da lista depois de um modal (o ⋯ que abriu o modal some
   // com ela): remarcada para outro dia, ou cancelada com o filtro de status ligado.
@@ -54,11 +63,18 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
   const weekStart = mondayOf(selectedDay);
   const days = daysOfWeek(weekStart);
   const data = useAgendaData(api, weekStart);
-  const updateStatus = useUpdateStatus(api);
+  const updateStatus = useUpdateStatus(api, setFailedChange);
   const reschedule = useReschedule(api);
+
+  // Os botões do aviso somem com ele; o foco vai para o título do dia em vez de se perder no body.
+  function closeFailureToast() {
+    setFailedChange(null);
+    dayTitleRef.current?.focus();
+  }
 
   function handleAction(appointment: Appointment, actionId: MenuActionId) {
     setNotice(null);
+    setFailedChange(null);
     if (actionId === "reschedule") {
       reschedule.reset(); // o modal abre sem o erro de uma tentativa anterior
       setRescheduling(appointment);
@@ -122,17 +138,6 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
           </div>
         </div>
 
-        {/* Aviso simples de falha. Na etapa F6 vira um toast com "Tentar de novo". */}
-        {updateStatus.isError && (
-          <p
-            role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
-          >
-            Não foi possível atualizar a consulta de{" "}
-            {updateStatus.variables.appointment.patientName}. Tente de novo.
-          </p>
-        )}
-
         <div>
           {/* Região "viva" sempre na página: quando o aviso aparece dentro dela, o leitor de tela
               o anuncia. Sem gap no pai, a região vazia não ocupa espaço. */}
@@ -179,6 +184,18 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
           fallbackFocusRef={dayTitleRef}
         />
       )}
+
+      <FailureToast
+        message={
+          failedChange &&
+          statusChangeFailure(failedChange.appointment.patientName, failedChange.status)
+        }
+        onRetry={() => {
+          if (failedChange) updateStatus.mutate(failedChange);
+          closeFailureToast();
+        }}
+        onDismiss={closeFailureToast}
+      />
 
       {cancelling && (
         <CancelDialog
