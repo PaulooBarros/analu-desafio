@@ -1353,3 +1353,68 @@ servem, quebrei o motor de propósito, com o processo em `TZ=UTC`:
   - sem o desfazer no `onError`, 2 testes falham.
 - O teste do carregamento passou a achar o texto "Carregando consultas…" dentro de um
   `role="status"`, porque agora há duas regiões com esse papel na tela.
+
+## Etapa F5 (parte 3) — Dia, filtros e busca na URL
+
+### O que faz
+
+- O dia selecionado, o profissional, o status e a busca ficam na URL, por exemplo
+  `/agenda?dia=2027-02-01&profissional=prof-rafael&status=confirmed&busca=ana`.
+- Recarregar a página mantém a tela, e o link pode ser enviado a outra pessoa.
+- O "voltar" do navegador desfaz a última troca de dia ou de filtro.
+
+### Dependência nova: `nuqs`
+
+- **O quê:** `nuqs` 2.10, a mesma biblioteca que o CLAUDE.md lista na stack. Aceita o Next 14.2 em
+  diante e o React 19, conferido nas `peerDependencies` antes de instalar.
+- **Por quê:**
+  - Cuida do que daria trabalho fazer à mão com o `useSearchParams` e o `router.push` do Next:
+    - ler e validar cada parâmetro (parsers);
+    - tirar da URL o valor padrão;
+    - juntar várias mudanças numa atualização só;
+    - escolher, a cada mudança, entre criar entrada no histórico ou trocar a atual.
+  - Tem um adaptador de testes (`nuqs/adapters/testing`) que simula a URL no Vitest.
+- **Alternativa descartada:** `useSearchParams` + `router.push` à mão. Daria para fazer, mas eu
+  teria que escrever e testar a validação, o histórico e a remoção dos valores padrão, que o
+  `nuqs` já resolve.
+
+### Como (`useAgendaUrlState`)
+
+- **Nomes:** em inglês no código, em português na URL (`urlKeys`): `dia`, `profissional`,
+  `status`, `busca`. A recepção lê a URL, o código segue a regra do projeto.
+- **Validação do que vem da URL:**
+  - `dia` só vale se for uma data que existe no calendário (`isCalendarDate`, função pura com
+    teste). "2027-02-31" ou "ontem" voltam para hoje.
+  - `status` só aceita as opções do filtro (`parseAsStringLiteral` com os valores de
+    `STATUS_FILTER_OPTIONS`); qualquer outro texto vira "Todos".
+  - Um profissional que não existe (de um link antigo, por exemplo) vira "Todos" quando a lista
+    de profissionais chega. Sem isso, a agenda apareceria vazia sem motivo visível. Enquanto a
+    lista carrega, vale o que está na URL, para o filtro não piscar "Todos".
+- **O que fica fora da URL:**
+  - "Hoje": um link sem `dia` abre no hoje de quem o abre. Clicar em "Hoje" (ou no dia de hoje)
+    tira o `dia` da URL.
+  - "Todos" e a busca vazia: o `nuqs` tira o valor padrão da URL.
+- **Histórico:**
+  - Trocar de dia, de semana ou de filtro cria uma entrada nova (`history: "push"`), e o "voltar"
+    desfaz.
+  - A busca troca a entrada atual (`history: "replace"`). Senão, cada letra digitada viraria um
+    "voltar".
+- **Adaptador:** `NuqsAdapter` (do Next App Router) no `providers.tsx`, em volta do
+  `QueryClientProvider`.
+
+### Testes
+
+- **`week.test.ts`:** `isCalendarDate` aceita datas reais (inclusive 29/02/2028) e recusa
+  31/02, 29/02 em ano comum, data sem os zeros, data com hora, texto e vazio.
+- **`agenda-screen.test.tsx`** (o `renderAgenda` envolve a tela no `NuqsTestingAdapter`, com a URL
+  inicial e um espião das atualizações):
+  - abre no dia, no status e na busca da URL;
+  - escolher dia e profissional grava na URL com `push`, e a busca grava com `replace`; "Hoje" e
+    "Todos" tiram os parâmetros;
+  - dia, status e profissional inválidos na URL são ignorados.
+- **No navegador de verdade** (Edge headless, servidor de desenvolvimento):
+  - abrir `?dia=2026-12-16&status=confirmed` mostra a quarta e o filtro "Confirmadas";
+  - clicar na terça muda a URL para `dia=2026-12-15`;
+  - "voltar" volta para a quarta, e "avançar" vai de novo para a terça;
+  - recarregar mantém a terça e o filtro;
+  - "Hoje" tira o `dia` da URL.

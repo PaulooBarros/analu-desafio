@@ -108,6 +108,8 @@ criado, 19 recusados com 409, 1 linha no banco. Detalhes em `docs/decisoes.md` (
 Abra **http://localhost:3000** (vai direto para `/agenda`): semana com navegação, faixa de dias
 com a contagem de consultas, filtros de profissional e status, busca de paciente no dia e a lista
 de consultas. Datas e horas sempre no fuso da clínica (São Paulo), seja qual for o do navegador.
+Dia, filtros e busca ficam na URL (`/agenda?dia=2027-02-01&status=confirmed`): recarregar mantém a
+tela, e o link pode ser compartilhado.
 
 Cada consulta tem um menu de ações **⋯** feito do zero (sem lib de dropdown), no padrão Menu
 Button do W3C: dá para usar só com o teclado (↓/↑ pulam as ações indisponíveis, Esc fecha e
@@ -210,7 +212,8 @@ Regra principal: o menu feito do zero
 
 Bônus
 
-- [ ] Filtros e dia selecionado na URL
+- [x] Dia, filtros e busca na URL (`nuqs`): recarregar mantém a tela, o link pode ser
+      compartilhado e o "voltar" do navegador desfaz a troca
 - [x] Remarcar abre um modal para escolher nova data e horário
 - [x] Cancelar pede confirmação, com o foco começando em "Voltar"
 - [ ] Layout para celular. Não ajustei a tela; só conferi que o menu ⋯ fica dentro da tela em
@@ -267,7 +270,7 @@ para entregar logo, com o que está pronto bem testado:
 - **Back, encaixe:** o schema já tem as colunas (`is_override`, `override_reason`) e a tabela
   `audit_log`, mas a rota não aceita encaixe. Faltam a validação do motivo, a gravação com
   auditoria e os testes.
-- **Front, bônus:** filtros na URL e layout de celular.
+- **Front, bônus:** layout de celular.
 - **Front, e2e:** o teste com Playwright só com teclado e a checagem de acessibilidade com axe.
 - **Integração front ↔ back:** o front usa a API fake, que o enunciado permite. A tela conversa
   com os dados por uma interface (`AgendaApi`); ligar a API real seria implementá-la chamando a
