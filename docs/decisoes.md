@@ -1132,3 +1132,50 @@ data e hora. As outras partes da F5 (filtros na URL e confirmação de cancelar)
   - remarcar para outro dia, com contagens, aviso e foco no título;
   - recusa do servidor com o modal aberto;
   - fechar sem salvar.
+
+## Teste do zero (clone limpo, como o avaliador)
+
+Para garantir que o projeto roda fora da minha máquina, clonei o repositório público numa pasta
+vazia e segui o "Como rodar" do README à risca:
+
+- `bun install`;
+- `docker compose up -d db`, com container e volume novos, só desse clone;
+- `db:migrate` e `db:seed`;
+- testes, lint, typecheck, Prettier e build;
+- `bun run dev` e os exemplos de `curl` do README.
+
+### Tudo funcionou, menos os testes na primeira vez
+
+- O `bun install` não mudou nenhum arquivo versionado: o lockfile está em dia.
+- Os `curl` do README responderam como o texto diz: disponibilidade 200, marcação 201, marcação
+  repetida 409 "horário já ocupado", `/docs` 200 e o web redirecionando para `/agenda`.
+- **Os testes da API caíram por tempo** na primeira execução. Reproduzi apagando o `analu_test`
+  e rodando sem cache: "a beforeEach/afterEach hook timed out", e só 20 a 30 dos 52 testes chegavam
+  a rodar. No meu dia a dia isso não tinha aparecido, em parte porque o Turborepo reaproveitava
+  resultados do cache e nem rodava os testes de novo.
+
+### A causa, medida
+
+O `bun run test` da raiz roda os testes dos três pacotes **ao mesmo tempo**. Os testes do web
+(Vitest com jsdom, vários processos) tomam a CPU e o disco. O Postgres roda dentro da VM do
+Docker e fica muito mais lento:
+
+| Operação no banco                 | Sozinha | Em paralelo com o web |
+| --------------------------------- | ------- | --------------------- |
+| criar o `analu_test` e migrar     | ~300 ms | 5.600 a 5.800 ms      |
+| limpar as tabelas (`truncateAll`) | <110 ms | 2.800 a 3.900 ms      |
+
+Os ganchos `beforeAll`/`beforeEach` que preparam o banco passavam do limite padrão do `bun test`
+(5 s).
+
+### A correção: um pacote por vez
+
+- **O quê:** `"test": "turbo run test --concurrency=1"` no `package.json` da raiz.
+- **Resultado:** 3 rodadas seguidas, sempre com o `analu_test` apagado e sem cache (`--force`):
+  todas verdes, em 27 a 32 s no total.
+- **Alternativas descartadas:**
+  - Aumentar o timeout dos testes: esconderia a lentidão em vez de tirar a causa, e numa máquina
+    mais lenta voltaria a falhar.
+  - Preparar o banco no preload (`test/setup.ts`), fora dos ganchos com limite de tempo: resolve
+    as migrations, mas não a limpeza das tabelas antes de cada teste, que também ficava lenta.
+- O CI roda o mesmo `bun run test` e já passava; com a correção, ele também roda um pacote por vez.
