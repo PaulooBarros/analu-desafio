@@ -3,21 +3,26 @@
 Solução de dois desafios do processo seletivo da Analu
 ([enunciados](https://github.com/JulioPeixoto/analu-jobs)):
 
-- **Back:** motor de disponibilidade de agenda (`apps/api` + `packages/shared`)
-- **Front:** agenda com menu de ações (⋯) feito do zero (`apps/web` + `packages/shared`)
+- **Back:** [motor de disponibilidade de agenda](https://github.com/JulioPeixoto/analu-jobs/blob/HEAD/desafios/disponibilidade-agenda.md)
+  (`apps/api` + `packages/shared`)
+- **Front:** [agenda com dropdown](https://github.com/JulioPeixoto/analu-jobs/blob/HEAD/desafios/agenda-dropdown.md),
+  com o menu de ações (⋯) feito do zero (`apps/web` + `packages/shared`)
 
-> 🚧 Em construção. Este README será completado ao fim do desafio.
+Todos os nomes, telefones e consultas são fictícios.
 
 ## Estrutura
 
 ```
 apps/
-  api/        # Bun + Hono + PostgreSQL (Drizzle)
-  web/        # Next.js (App Router) + Tailwind
+  api/        # Bun + Hono + PostgreSQL (Drizzle): rotas, banco e seed
+  web/        # Next.js (App Router) + Tailwind: a tela /agenda
 packages/
   shared/     # tipos e regras puras usadas pelos dois apps
+              # (motor de disponibilidade e regras do menu ⋯)
 docs/
   decisoes.md # o quê, por quê e alternativa descartada de cada escolha
+CLAUDE.md     # regras do projeto para o Claude Code (ver "Uso de IA")
+PROMPTS.md    # roteiro em etapas
 ```
 
 ## Como rodar
@@ -28,8 +33,17 @@ Pré-requisitos: [Bun](https://bun.sh) 1.3+ e Docker (para o Postgres).
 bun install
 docker compose up -d db
 cd apps/api && bun run db:migrate && bun run db:seed && cd ../..
-bun run dev          # api em http://localhost:3333, web em http://localhost:3000
+bun run dev
 ```
+
+| O quê                        | Endereço                                        |
+| ---------------------------- | ----------------------------------------------- |
+| Agenda (front)               | http://localhost:3000 (vai direto para /agenda) |
+| API                          | http://localhost:3333                           |
+| Documentação da API (Scalar) | http://localhost:3333/docs                      |
+
+Esses passos foram conferidos num clone limpo do repositório (detalhes em `docs/decisoes.md`,
+"Teste do zero").
 
 Banco (dentro de `apps/api`):
 
@@ -42,7 +56,7 @@ bun run db:generate  # gera migration nova depois de mudar src/db/schema.ts
 
 ## API
 
-Documentação interativa (Scalar) em **http://localhost:3333/docs** — dá para testar as rotas
+Documentação interativa (Scalar) em **http://localhost:3333/docs**: dá para testar as rotas
 pelo navegador. Especificação OpenAPI em `/openapi.json`.
 
 | Rota                                  | O que faz                                                                     |
@@ -101,33 +115,178 @@ devolve o foco), as ações indisponíveis mostram o motivo, e o menu vira para 
 embaixo. Escolher uma ação muda o status da consulta na tela. **Remarcar** abre um modal para
 escolher a nova data e o horário, sempre no fuso da clínica.
 
-Por enquanto o front usa uma **API fake** em memória (`apps/web/src/lib/fake-api`): dados
-fictícios gerados com seed, latência de 200–800 ms e **15% de falha** por chamada, para mostrar
-os estados de carregamento e erro. Para mudar a taxa de falha, copie `apps/web/.env.example` para
-`apps/web/.env.local` e ajuste `NEXT_PUBLIC_FAKE_API_FAILURE_RATE` (0 desliga, 1 falha sempre).
+O front usa uma **API fake** em memória (`apps/web/src/lib/fake-api`), não a `apps/api`. Os dados
+são fictícios, gerados com seed. Cada chamada tem latência de 200–800 ms e **15% de chance de
+falha**, para mostrar os estados de carregamento e erro. Para mudar a taxa de falha, copie
+`apps/web/.env.example` para `apps/web/.env.local` e ajuste `NEXT_PUBLIC_FAKE_API_FAILURE_RATE`
+(0 desliga, 1 falha sempre).
 
-## Testes e qualidade
+## Testes
 
 ```bash
 bun run test         # todos os testes, um pacote por vez (bun test no shared/api, Vitest no web)
                      # os testes da API precisam do Postgres rodando (docker compose up -d db)
-bun run lint         # ESLint
+bun run lint         # ESLint (falha também com warning)
 bun run typecheck    # tsc --noEmit em todos os pacotes
 bun run format:check # Prettier
 ```
 
+O CI (GitHub Actions) roda os quatro comandos, com um Postgres 16 como serviço.
+
+O que cada suíte prova:
+
+- **`packages/shared`** (65 testes, `bun test`): as regras puras, com um "agora" fixo.
+  - Motor: as 4 regras do horário livre e a ordem dos motivos, os casos do enunciado (consulta que
+    passa do fim do expediente, bloqueio de meio período, cancelada liberando o horário,
+    antecedência e horizonte) e a duração por serviço.
+  - Menu ⋯: os 5 status, com o horário no futuro, no instante do início e no passado.
+- **`apps/api`** (52 testes, `bun test` + Postgres no banco `analu_test`, recriado sozinho): a API
+  com banco de verdade. Respostas 201, 409 e 422 com o motivo, 404 e 400; cancelar devolve o
+  horário à disponibilidade; a constraint de exclusão; 20 marcações simultâneas resultando em uma
+  só; o seed; a OpenAPI.
+- **`apps/web`** (173 testes, Vitest + jsdom + Testing Library + user-event):
+  - o menu ⋯ como o usuário usa: cada tecla, pulo dos desabilitados, foco devolvido ao ⋯, clique
+    fora, atributos ARIA;
+  - a conta da posição do menu (embaixo, vira para cima, bordas);
+  - o Select dos filtros;
+  - a tela da agenda: semana, dias, filtros, busca, carregamento, vazio, erro, ações mudando o
+    status e remarcar;
+  - o modal de remarcar e a API fake.
+- **e2e (Playwright):** não feito (ver "O que ficou de fora").
+
 ## Checklist dos desafios
 
-_A preencher._
+### Back: motor de disponibilidade
+
+Entregáveis
+
+- [x] Servidor HTTP (Bun + Hono)
+- [x] `GET /professionals/:id/availability`: horários livres agrupados por dia, no fuso da clínica
+- [x] `POST /appointments`: marca uma consulta, ou recusa com o motivo
+- [x] `DELETE /appointments/:id`: cancela, e o horário volta a ficar livre
+- [x] Postgres, com seed de uma clínica e dois profissionais fictícios
+- [x] Testes das regras, com os quatro casos pedidos e sem o relógio de verdade
+
+Bônus
+
+- [x] Concorrência: constraint de exclusão, provada com 20 pedidos simultâneos (seção acima)
+- [x] Serviços com durações diferentes (consulta 30, retorno 15, procedimento 60): o serviço
+      define a duração da consulta e o passo dos horários livres
+- [x] Documentação da API: OpenAPI + Scalar em `/docs`
+
+Hard core
+
+- [ ] Fuso horário de verdade. **Parcial:** o motor usa só a zona da clínica, e a suíte do shared
+      passa com o processo em `TZ=UTC` e em `TZ=Asia/Tokyo`. Faltam os testes pedidos com a clínica
+      em `America/Manaus` e num fuso com horário de verão.
+- [ ] Encaixe. Não feito.
+
+### Front: agenda com dropdown
+
+Entregáveis
+
+- [x] Agenda semanal com "Semana anterior", "Hoje" e "Próxima semana"
+- [x] Faixa com os 7 dias e a quantidade de consultas de cada um; clicar num dia lista as consultas
+- [x] Filtro de profissional ("Todos" ou um profissional)
+- [x] Filtro de status: Todos, Aguardando confirmação, Confirmadas, Realizadas, Canceladas, Não
+      compareceu
+- [x] Busca de paciente pelo nome no dia selecionado (ignora acento e maiúsculas)
+- [x] Menu de ações (⋯) em cada consulta, com as regras da tabela
+- [x] API fake com 2 profissionais e pelo menos 30 consultas, todos fictícios
+- [x] Testes das regras do menu
+
+Regra principal: o menu feito do zero
+
+- [x] Abre e fecha com clique, Enter, Espaço e Esc
+- [x] Setas navegam pelos itens, pulando os desabilitados
+- [x] Clique fora fecha e devolve o foco ao ⋯
+- [x] Segue o padrão Menu Button do WAI-ARIA
+- [x] Não é cortado no fim da lista nem na borda da tela
+
+Bônus
+
+- [ ] Filtros e dia selecionado na URL
+- [x] Remarcar abre um modal para escolher nova data e horário
+- [ ] Cancelar pede confirmação
+- [ ] Layout para celular. Não ajustei a tela; só conferi que o menu ⋯ fica dentro da tela em
+      360 px.
+- [ ] Atualização otimista. A API fake falha 15% das vezes e a tela avisa a falha, mas a mudança
+      só aparece quando a API responde.
+
+Hard core
+
+- [x] Fuso horário: dia, semana, "Hoje" e "já passou" são calculados em `America/Sao_Paulo`.
+      Há testes com a clínica em Manaus e em Nova York, e a suíte do web passa com o processo em
+      `TZ=Asia/Tokyo` e em `TZ=UTC` (conferido à mão; ainda não está no CI).
+- [ ] Teste end-to-end (Playwright) usando só o teclado. Não feito.
 
 ## Decisões principais
 
-_Resumo a preencher. Detalhes em [`docs/decisoes.md`](docs/decisoes.md)._
+O registro completo, com as alternativas descartadas, está em [`docs/decisoes.md`](docs/decisoes.md).
 
-## O que ficou de fora
+- **Regra de negócio é função pura, no `packages/shared`.** O motor (`checkSlot`,
+  `getAvailability`) e o menu (`getMenuActions`) não leem relógio, banco nem o fuso da máquina: o
+  "agora" chega como parâmetro. Os testes usam um "agora" fixo, e a mesma regra roda na API e no
+  front.
+- **Intervalos semiabertos `[início, fim)`.** A consulta que termina 10:00 não conflita com a que
+  começa 10:00, e a que termina 12:00 cabe no expediente que acaba 12:00. É a mesma semântica do
+  `tstzrange(..., '[)')` da constraint, então domínio e banco concordam.
+- **Ordem dos motivos:** antecedência e horizonte, depois expediente, depois bloqueio, depois
+  horário ocupado. A primeira regra que falha vira o motivo. Vai do mais geral ao mais específico:
+  num domingo, "fora do horário de atendimento" ajuda mais que "horário já ocupado".
+- **Sem marcação dupla: constraint de exclusão no Postgres.** A checagem em código dá a mensagem
+  amigável; a constraint garante sob concorrência (`23P01` vira 409). Horário ocupado é 409; as
+  outras recusas são 422.
+- **Fuso:** o banco guarda instantes em `timestamptz` (UTC). Toda conta de "dia" usa a zona IANA
+  da clínica, com Luxon, nunca com `Date`. O horizonte conta dias de calendário da clínica. No
+  front, "já passou" é `startsAt <= now`: no instante do início a consulta já começou.
+- **Menu ⋯ do zero:**
+  - o foco vai de verdade para o item (roving tabindex), em vez de `aria-activedescendant`;
+  - itens desabilitados continuam visíveis, com `aria-disabled` e o motivo, e as setas os pulam;
+  - o menu é renderizado num portal no `body`, para nenhum `overflow` cortá-lo;
+  - a posição vem de uma função pura (`computeMenuPosition`) que vira para cima quando não cabe e
+    respeita as bordas, recalculada em scroll e resize.
+- **Filtros com Select próprio**, no padrão combobox "select-only" do W3C: a lista aberta do
+  `<select>` nativo não aceita estilo.
+- **API fake no navegador:** dados determinísticos (seed + "agora" injetado), latência e falhas
+  simuladas para exercitar os estados de carregamento e erro.
 
-_A preencher._
+## O que ficou de fora e por quê
+
+Segui o que o enunciado recomenda: entregar o básico dos dois desafios bem feito, testado e
+explicado antes dos extras. Dos bônus, fiz primeiro os que mexem no centro de cada desafio. No
+back, a concorrência, porque a estratégia contra marcação dupla é um dos pontos avaliados. No
+front, o modal de remarcar, porque sem ele a ação Remarcar não fazia nada. O resto ficou de fora
+para entregar logo, com o que está pronto bem testado:
+
+- **Back, fuso de verdade:** faltam os testes com a clínica em Manaus e no dia de troca do horário
+  de verão, e rodar a suíte em mais de um fuso no CI.
+- **Back, encaixe:** o schema já tem as colunas (`is_override`, `override_reason`) e a tabela
+  `audit_log`, mas a rota não aceita encaixe. Faltam a validação do motivo, a gravação com
+  auditoria e os testes.
+- **Front, bônus:** filtros na URL, confirmação de cancelar, layout de celular e atualização
+  otimista com desfazer na falha.
+- **Front, e2e:** o teste com Playwright só com teclado e a checagem de acessibilidade com axe.
+- **Integração front ↔ back:** o front usa a API fake, que o enunciado permite. A tela conversa
+  com os dados por uma interface (`AgendaApi`); ligar a API real seria implementá-la chamando a
+  `apps/api`.
 
 ## Uso de IA
 
-_A preencher._
+Usei o Claude Code (Anthropic) no desafio inteiro, como par de programação.
+
+- **Regras antes do código.** O [`CLAUDE.md`](CLAUDE.md) define o que não se negocia: dados
+  fictícios, menu sem biblioteca, regra pura com o "agora" injetado, teste junto com cada regra,
+  commits pequenos. O [`PROMPTS.md`](PROMPTS.md) divide o trabalho em etapas. Os dois estão no
+  repositório para mostrar exatamente o que foi pedido.
+- **Uma etapa por vez.** Cada etapa só termina com testes, lint e typecheck verdes e commits
+  pequenos. As decisões vão para o `docs/decisoes.md` (o quê, por quê, alternativa descartada), e
+  é por ele que eu estudo para explicar cada linha.
+- **Teste antes da correção.** Nos bugs, o teste é escrito primeiro e precisa falhar pelo motivo
+  certo. Foi assim com a marcação simultânea que devolvia 500 em vez de 409 e com o foco que se
+  perdia ao remarcar para outro dia.
+- **Conferência fora dos testes.** O projeto foi rodado no navegador de verdade (onde apareceu a
+  perda de foco) e num clone limpo do GitHub (onde apareceu o timeout dos testes da API com os
+  pacotes em paralelo).
+- **Revisão minha.** Eu rodo o projeto, confiro o resultado e peço ajustes. Por exemplo: achei o
+  primeiro visual dos filtros feio e pedi para refazer no padrão do W3C. O push é sempre meu.
