@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { STATUS_FILTER_OPTIONS, statusChangeFailure } from "./labels";
+import { STATUS_FILTER_OPTIONS, statusChangeFailure, statusChangeLeftList } from "./labels";
 
 describe("STATUS_FILTER_OPTIONS", () => {
   test("tem as opções do enunciado, na ordem", () => {
@@ -25,5 +25,18 @@ describe("statusChangeFailure", () => {
     ["no_show", "Não foi possível registrar a falta de Ana Rocha. A mudança foi desfeita."],
   ] as const)("%s: diz o que falhou, com quem, e que a tela voltou ao que era", (status, text) => {
     expect(statusChangeFailure("Ana Rocha", status)).toBe(text);
+  });
+});
+
+describe("statusChangeLeftList", () => {
+  const LEFT = "A consulta saiu da lista por causa do filtro de status.";
+
+  test.each([
+    ["confirmed", `Consulta de Ana Rocha confirmada. ${LEFT}`],
+    ["cancelled", `Consulta de Ana Rocha cancelada. ${LEFT}`],
+    ["done", `Consulta de Ana Rocha marcada como realizada. ${LEFT}`],
+    ["no_show", `Falta de Ana Rocha registrada. ${LEFT}`],
+  ] as const)("%s: diz o que mudou, com quem, e por que a consulta sumiu", (status, text) => {
+    expect(statusChangeLeftList("Ana Rocha", status)).toBe(text);
   });
 });

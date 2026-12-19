@@ -6,6 +6,7 @@ import type { Appointment, MenuActionId } from "@analu/shared";
 import { useId, useRef, useState } from "react";
 import { CLINIC_TIMEZONE } from "@/lib/clinic";
 import type { Now } from "@/lib/clock";
+import type { StatusChange } from "@/lib/fake-api";
 import { EmptyState, ErrorState, LoadingState } from "./components/agenda-states";
 import { AppointmentList } from "./components/appointment-list";
 import { CancelDialog } from "./components/cancel-dialog";
@@ -23,7 +24,7 @@ import {
   type AgendaFilters,
 } from "./filters";
 import { formatDayName, formatTime } from "./format";
-import { statusChangeFailure } from "./labels";
+import { statusChangeFailure, statusChangeLeftList } from "./labels";
 import { useAgendaData, type AgendaApi, type AgendaData } from "./use-agenda-data";
 import { useAgendaUrlState } from "./use-agenda-url-state";
 import {
@@ -62,8 +63,8 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
   // Mudança de status que falhou (e foi desfeita), para o aviso com "Tentar de novo".
   const [failedChange, setFailedChange] = useState<StatusChangeRequest | null>(null);
   const dayTitleId = useId();
-  // Recebe o foco quando a consulta sai da lista depois de um modal (o ⋯ que abriu o modal some
-  // com ela): remarcada para outro dia, ou cancelada com o filtro de status ligado.
+  // Recebe o foco quando a consulta sai da lista e o ⋯ dela some junto: remarcada para outro dia,
+  // ou com o status mudado enquanto um filtro de status está ligado.
   const dayTitleRef = useRef<HTMLHeadingElement>(null);
 
   const weekStart = mondayOf(selectedDay);
@@ -77,8 +78,19 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
   const filters: AgendaFilters = isUnknownProfessional
     ? { ...urlFilters, professionalId: "all" }
     : urlFilters;
-  const updateStatus = useUpdateStatus(api, setFailedChange);
+  const updateStatus = useUpdateStatus(api, (failed) => {
+    setFailedChange(failed);
+    setNotice(null); // o aviso de que a consulta saiu da lista não vale mais: ela voltou
+  });
   const reschedule = useReschedule(api);
+  // Com um filtro de status ligado, toda mudança de status tira a consulta da lista.
+  const statusFilterOn = filters.status !== "all";
+
+  function changeStatus(appointment: Appointment, status: StatusChange) {
+    updateStatus.mutate({ appointment, status });
+    // A tela mostra a mudança na hora (otimista); o aviso acompanha. Se der erro, sai junto.
+    if (statusFilterOn) setNotice(statusChangeLeftList(appointment.patientName, status));
+  }
 
   // Os botões do aviso somem com ele; o foco vai para o título do dia em vez de se perder no body.
   function closeFailureToast() {
@@ -98,7 +110,10 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
       setCancelling(appointment); // cancelar não se desfaz: pede confirmação antes
       return;
     }
-    updateStatus.mutate({ appointment, status: STATUS_FOR_ACTION[actionId] });
+    changeStatus(appointment, STATUS_FOR_ACTION[actionId]);
+    // O menu já devolveu o foco ao ⋯. Com o filtro de status, o ⋯ some junto com a consulta e o
+    // foco cairia no body; ele vai para o título do dia, perto do aviso.
+    if (statusFilterOn) dayTitleRef.current?.focus();
   }
 
   // Profissional e status valem para a faixa de dias e para a lista; a busca, só para a lista.
@@ -209,7 +224,7 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
           statusChangeFailure(failedChange.appointment.patientName, failedChange.status)
         }
         onRetry={() => {
-          if (failedChange) updateStatus.mutate(failedChange);
+          if (failedChange) changeStatus(failedChange.appointment, failedChange.status);
           closeFailureToast();
         }}
         onDismiss={closeFailureToast}
@@ -219,7 +234,8 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
         <CancelDialog
           appointment={cancelling}
           onConfirm={() => {
-            updateStatus.mutate({ appointment: cancelling, status: "cancelled" });
+            // O foco fica com o modal: ao fechar, ele volta ao ⋯ ou, se o ⋯ sumiu, ao título.
+            changeStatus(cancelling, "cancelled");
             setCancelling(null);
           }}
           onClose={() => setCancelling(null)}

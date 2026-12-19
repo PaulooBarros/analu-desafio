@@ -37,3 +37,19 @@ const FAILED_CHANGE: Record<StatusChange, (patientName: string) => string> = {
 export function statusChangeFailure(patientName: string, status: StatusChange): string {
   return `Não foi possível ${FAILED_CHANGE[status](patientName)}. A mudança foi desfeita.`;
 }
+
+/** O que mudou, em cada mudança de status. */
+const CHANGED: Record<StatusChange, (patientName: string) => string> = {
+  confirmed: (patientName) => `Consulta de ${patientName} confirmada`,
+  cancelled: (patientName) => `Consulta de ${patientName} cancelada`,
+  done: (patientName) => `Consulta de ${patientName} marcada como realizada`,
+  no_show: (patientName) => `Falta de ${patientName} registrada`,
+};
+
+/**
+ * Aviso de quando, com um filtro de status ligado, a consulta muda de status e some da lista.
+ * Sem ele, quem olha a tela (ou ouve pelo leitor de tela) não sabe por que ela sumiu.
+ */
+export function statusChangeLeftList(patientName: string, status: StatusChange): string {
+  return `${CHANGED[status](patientName)}. A consulta saiu da lista por causa do filtro de status.`;
+}

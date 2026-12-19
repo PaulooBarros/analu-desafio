@@ -444,6 +444,51 @@ describe("AgendaScreen", () => {
 
       expect(await screen.findByText("Nenhuma consulta neste dia")).toBeInTheDocument();
       expect(screen.getByRole("heading", { name: "quarta-feira, 3 de fevereiro" })).toHaveFocus();
+      expect(
+        screen.getByText(
+          "Consulta de Natália Lima cancelada. A consulta saiu da lista por causa do filtro de status.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    test("com o filtro de status, a ação direta tira a consulta da lista, avisa e põe o foco no título do dia", async () => {
+      const { user } = renderAgenda();
+      await screen.findByText("Natália Lima");
+      await user.click(screen.getByRole("combobox", { name: "Status" }));
+      await user.click(screen.getByRole("option", { name: "Aguardando confirmação" }));
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Marcar como realizada" }));
+
+      expect(await screen.findByText("Nenhuma consulta neste dia")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Consulta de Natália Lima marcada como realizada. A consulta saiu da lista por causa do filtro de status.",
+        ),
+      ).toBeInTheDocument();
+      // O menu devolve o foco ao ⋯, mas o ⋯ some junto com a consulta: o foco cairia no body.
+      expect(screen.getByRole("heading", { name: "quarta-feira, 3 de fevereiro" })).toHaveFocus();
+    });
+
+    test("com o filtro de status, se a mudança falhar, a consulta volta e o aviso de que ela saiu some", async () => {
+      const api = createStubApi();
+      const response = deferred<Appointment>();
+      api.updateStatus.mockReturnValueOnce(response.promise);
+      const { user } = renderAgenda(api);
+      await screen.findByText("Natália Lima");
+      await user.click(screen.getByRole("combobox", { name: "Status" }));
+      await user.click(screen.getByRole("option", { name: "Aguardando confirmação" }));
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Marcar como realizada" }));
+      expect(await screen.findByText(/saiu da lista por causa do filtro/)).toBeInTheDocument();
+
+      response.reject(new Error("Falha simulada"));
+
+      expect(await screen.findByText("Natália Lima")).toBeInTheDocument();
+      expect(screen.queryByText(/saiu da lista por causa do filtro/)).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Não foi possível marcar a consulta de Natália Lima como realizada.",
+      );
     });
 
     test("Remarcar abre o modal; salvar muda o horário na lista e devolve o foco ao ⋯", async () => {
