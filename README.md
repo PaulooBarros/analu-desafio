@@ -160,10 +160,15 @@ bun run test         # todos os testes, um pacote por vez (bun test no shared/ap
 bun run lint         # ESLint (falha também com warning)
 bun run typecheck    # tsc --noEmit em todos os pacotes
 bun run format:check # Prettier
+
+# e2e (Playwright): faz o build de produção do web, sobe na porta 3100 e abre um Chromium.
+# Na primeira vez, baixe o navegador: cd apps/web && bunx playwright install chromium
+bun run e2e
 ```
 
-O CI (GitHub Actions) roda os quatro comandos, com um Postgres 16 como serviço. Os testes rodam duas
-vezes, com a máquina em `TZ=UTC` e em `TZ=Asia/Tokyo`: o resultado só pode depender do fuso da clínica.
+O CI (GitHub Actions) roda os quatro primeiros comandos, com um Postgres 16 como serviço. Os testes
+rodam duas vezes, com a máquina em `TZ=UTC` e em `TZ=Asia/Tokyo`: o resultado só pode depender do
+fuso da clínica. Os e2e rodam num job à parte.
 
 O que cada suíte prova:
 
@@ -178,17 +183,25 @@ O que cada suíte prova:
   horário à disponibilidade; a constraint de exclusão; 20 marcações simultâneas resultando em uma
   só; a clínica em Manaus; o seed; a OpenAPI. O encaixe: aceito fora das regras e auditado, 409 em
   cima de outra consulta, 400 sem motivo, 10 encaixes simultâneos resultando em um só.
-- **`apps/web`** (205 testes, Vitest + jsdom + Testing Library + user-event):
+- **`apps/web`** (212 testes, Vitest + jsdom + Testing Library + user-event):
   - o menu ⋯ como o usuário usa: cada tecla, pulo dos desabilitados, foco devolvido ao ⋯, clique
     fora, atributos ARIA;
   - a conta da posição do menu (embaixo, vira para cima, bordas);
   - o Select dos filtros;
   - a tela da agenda: semana, dias, filtros, busca, carregamento, vazio, erro, ações mudando o
-    status, remarcar e a confirmação de cancelar;
+    status, remarcar e a confirmação de cancelar; com um filtro de status, a consulta que muda de
+    status sai da lista, um aviso explica e o foco vai para o título do dia;
+  - o fuso: a consulta às 22:30 de São Paulo (já o dia seguinte em UTC) fica no dia dela;
   - a atualização otimista: a mudança antes da resposta, o desfazer na falha e o "Tentar de novo";
   - o estado na URL: abrir pela URL, gravar nela e ignorar valores inválidos;
   - os modais, a conta de rolagem da faixa de dias e a API fake.
-- **e2e (Playwright):** não feito (ver "O que ficou de fora").
+- **e2e (`apps/web/e2e`, Playwright, 2 testes):** a agenda de verdade num Chromium com o fuso de
+  Tóquio e o relógio parado (quarta às 15:00 em São Paulo, já quinta em Tóquio).
+  - **Só com teclado:** Tab até a navegação, semana anterior, escolhe o dia, filtra "Confirmadas",
+    abre o ⋯ da última consulta com Enter, as setas pulam o item desabilitado, Enter marca como
+    realizada, o foco vai para o título do dia (a consulta saiu da lista filtrada); de volta a
+    "Todos", outra ação devolve o foco ao ⋯ e Esc fecha outro menu.
+  - **axe:** nenhuma violação séria ou crítica na tela, com o menu aberto e com os dois modais.
 
 ## Checklist dos desafios
 
@@ -257,7 +270,8 @@ Hard core
 - [x] Fuso horário: dia, semana, "Hoje" e "já passou" são calculados em `America/Sao_Paulo`.
       Há testes com a clínica em Manaus e em Nova York, e o CI roda a suíte do web com a máquina em
       `TZ=UTC` e em `TZ=Asia/Tokyo`.
-- [ ] Teste end-to-end (Playwright) usando só o teclado. Não feito.
+- [x] Teste end-to-end (Playwright) usando só o teclado, com o navegador em `Asia/Tokyo` e o relógio
+      parado, mais o axe sem violações sérias. Roda no CI.
 
 ## Decisões principais
 
@@ -292,6 +306,9 @@ O registro completo, com as alternativas descartadas, está em [`docs/decisoes.m
     respeita as bordas, recalculada em scroll e resize.
 - **Filtros com Select próprio**, no padrão combobox "select-only" do W3C: a lista aberta do
   `<select>` nativo não aceita estilo.
+- **O nome acessível contém o texto visível** (WCAG 2.5.3), como o axe cobra: o dia da faixa se
+  chama "qua 3, 3 consultas" (a data por extenso vai na descrição), e o item desabilitado do menu
+  se chama "Confirmar Horário já passou". Quem usa comando de voz fala o que vê.
 - **API fake no navegador:** dados determinísticos (seed + "agora" injetado), latência e falhas
   simuladas para exercitar os estados de carregamento e erro.
 - **Atualização otimista:** o status muda na hora; na falha, desfaz **só a consulta que falhou**
@@ -304,13 +321,14 @@ O registro completo, com as alternativas descartadas, está em [`docs/decisoes.m
 ## O que ficou de fora e por quê
 
 Segui o que o enunciado recomenda: entregar o básico dos dois desafios bem feito, testado e
-explicado antes dos extras. Depois vieram todos os bônus dos dois desafios e o hard core do back
-(fuso horário e encaixe). Ficaram de fora:
+explicado antes dos extras. Depois vieram todos os bônus e o hard core dos dois desafios. Ficaram
+de fora:
 
-- **Front, e2e (hard core):** o teste com Playwright só com teclado e a checagem de acessibilidade
-  com axe. O comportamento de teclado do menu ⋯ está coberto nos testes de componente (cada tecla,
-  foco devolvido), mas não num navegador de verdade rodando sozinho; o layout de celular foi
-  conferido à mão.
+- **Layout de celular no e2e:** o e2e roda numa tela de desktop; o layout de 360 px foi conferido
+  à mão.
+- **Uma violação moderada do axe:** com o menu ⋯ aberto, o axe avisa (regra `region`, de boas
+  práticas) que o menu está fora dos landmarks. É de propósito: o menu fica num portal no `body`
+  para nenhum `overflow` cortá-lo, e só existe enquanto está aberto.
 - **Integração front ↔ back:** o front usa a API fake, que o enunciado permite. A tela conversa
   com os dados por uma interface (`AgendaApi`); ligar a API real seria implementá-la chamando a
   `apps/api`.
@@ -329,8 +347,9 @@ Usei o Claude Code (Anthropic) no desafio inteiro, como par de programação.
 - **Teste antes da correção.** Nos bugs, o teste é escrito primeiro e precisa falhar pelo motivo
   certo. Foi assim com a marcação simultânea que devolvia 500 em vez de 409, com o deadlock que a
   transação do encaixe criou e com o foco que se perdia ao remarcar para outro dia.
-- **Conferência fora dos testes.** O projeto foi rodado no navegador de verdade (onde apareceu a
-  perda de foco) e num clone limpo do GitHub (onde apareceu o timeout dos testes da API com os
-  pacotes em paralelo).
+- **Conferência fora dos testes de unidade.** O projeto foi rodado no navegador de verdade (onde
+  apareceu a perda de foco ao remarcar) e num clone limpo do GitHub (onde apareceu o timeout dos
+  testes da API com os pacotes em paralelo). O e2e e o axe acharam o foco perdido com o filtro de
+  status e os nomes acessíveis que não continham o texto visível.
 - **Revisão minha.** Eu rodo o projeto, confiro o resultado e peço ajustes. Por exemplo: achei o
   primeiro visual dos filtros feio e pedi para refazer no padrão do W3C. O push é sempre meu.

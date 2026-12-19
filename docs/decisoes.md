@@ -632,6 +632,8 @@ Rota `/agenda` (a raiz redireciona para ela). Código em `apps/web/src/features/
   por setas. Botões comuns já funcionam com Tab, Enter e Espaço.
 - O botão do dia mostra "QUA 3" e é lido como "quarta-feira, 3 de fevereiro, 3 consultas"
   (`aria-label`).
+  - **Atualização na F8:** o axe acusou que esse nome não contém o texto visível (WCAG 2.5.3).
+    Agora o nome é "qua 3, 3 consultas", e a data por extenso vira a descrição. Veja a etapa F8.
 - O intervalo da semana tem `aria-live="polite"`: quem usa leitor de tela ouve a semana nova ao
   navegar.
 - Filtros com rótulo visível (na primeira versão, `<select>` nativo; depois, o `Select` feito do
@@ -806,6 +808,9 @@ de posicionamento.
 - O motivo aparece embaixo do rótulo, em texto menor ("Horário já passou"), e é a
   **descrição** do item (`aria-describedby`). O leitor lê, por exemplo: "Confirmar,
   indisponível, Horário já passou". O nome do item (`aria-labelledby`) é só o rótulo.
+  - **Atualização na F8:** o axe acusou que o nome não contém todo o texto escrito no item
+    (WCAG 2.5.3). Agora o nome é o texto do item, motivo incluído ("Confirmar Horário já
+    passou"), sem descrição. Veja a etapa F8.
 - **Alternativa descartada:** o motivo no `title`. Ele não aparece no toque nem no teclado, e só
   aparece no mouse depois de uma espera.
 - Se **todos** estão desabilitados (consulta cancelada ou realizada), o foco vai para o próprio
@@ -1487,6 +1492,8 @@ Ponto de partida, olhando a tela em 360 px:
 - **Desktop (1280 px):** continua com a grade de 7 dias e controles de 40 px.
 - O jsdom não calcula layout, então nada disso entra nos testes automáticos. Isso fica para o e2e
   (F8).
+  - **Atualização na F8:** o e2e roda numa tela de desktop. O layout do celular continua
+    conferido à mão.
 
 ## Etapa B7 — Encaixe
 
@@ -1615,3 +1622,132 @@ Conferido antes do commit:
   typecheck e formatação;
 - o exemplo de `curl` do README, rodado no banco de teste com o relógio real: 422 sem `override`,
   201 com ele, 409 ao repetir e 400 com motivo curto.
+
+## Etapa F8 — Fuso no front, e2e só com teclado e axe
+
+### Fuso no front
+
+- O front já calculava dia, semana, "hoje" e "já passou" no fuso da clínica, e o CI já roda os
+  testes do web com a máquina em `TZ=UTC` e em `TZ=Asia/Tokyo` (etapa B6).
+- **Teste novo:** uma consulta às 22:30 de segunda em São Paulo, que já é terça em UTC (e 10:30 de
+  terça em Tóquio). Ela aparece na segunda, com "22:30" no nome do ⋯; a segunda conta 1 consulta e
+  a terça, 0.
+- O teste passou de primeira, porque o front já estava certo. Quebrando de propósito, com
+  `TZ=Asia/Tokyo`:
+
+  | Quebra                               | Resultado                                   |
+  | ------------------------------------ | ------------------------------------------- |
+  | o dia da consulta no fuso da máquina | o teste falha: a consulta some da segunda   |
+  | a hora formatada no fuso da máquina  | o teste falha: o ⋯ não se chama "... 22:30" |
+
+### O foco que se perdia com o filtro de status
+
+- **O que apareceu:** o roteiro da etapa filtra por status e depois muda o status pelo ⋯. Com o
+  filtro ligado, a consulta que muda de status sai da lista. O menu devolvia o foco ao ⋯, o ⋯
+  sumia junto com a consulta, e o foco caía no `body`: quem usa teclado ou leitor de tela perdia o
+  lugar na página. Os modais já tratavam esse caso (`fallbackFocusRef`); a ação direta do menu,
+  não.
+- **Agora:**
+  - o foco vai para o título do dia (o mesmo destino dos modais);
+  - um aviso diz o que mudou e por quê: "Consulta de Marcos Barros marcada como realizada. A
+    consulta saiu da lista por causa do filtro de status." Ele fica na região `aria-live` que já
+    existia, então o leitor de tela anuncia;
+  - o aviso aparece junto com a mudança (a tela é otimista). Se a API falhar, a consulta volta e o
+    aviso some;
+  - cancelar com o filtro ligado ganha o mesmo aviso.
+- **Alternativas descartadas:**
+  - **manter a consulta na lista até trocar o filtro:** a lista mostraria uma consulta que não
+    bate com o filtro, e a tela precisaria de mais um estado;
+  - **mandar o foco para o próximo ⋯:** pode não existir (a consulta era a única ou a última), e o
+    aviso ficaria longe do foco.
+- **Testes:** com o filtro, a ação direta tira a consulta da lista, avisa e põe o foco no título;
+  se a mudança falhar, o aviso some. Sem a linha que move o foco, o teste de componente e o e2e
+  falham.
+
+### O e2e
+
+- **Configuração (`apps/web/playwright.config.ts`):**
+  - Chromium com `timezoneId: "Asia/Tokyo"`, 12 horas à frente da clínica;
+  - build de produção (`next build` + `next start`) na porta 3100, para não brigar com o
+    `next dev` na 3000;
+  - API fake sem falhas sorteadas (`NEXT_PUBLIC_FAKE_API_FAILURE_RATE=0`): o teste precisa dar o
+    mesmo resultado toda vez;
+  - sem nova tentativa automática (`retries: 0`): teste que falha precisa aparecer.
+- **Relógio:** `page.clock.setFixedTime` na quarta, 03/02/2027, às 15:00 de São Paulo. Em Tóquio
+  já é quinta, 03:00: se a tela usasse o fuso do navegador, "hoje" seria quinta. O `setFixedTime`
+  para o `Date.now` e deixa os timers rodando (a latência da API fake usa `setTimeout`).
+- **Dados conhecidos:** a API fake gera as consultas a partir da seed e do "agora". Com o relógio
+  parado, são sempre as mesmas: na segunda, 25/01, há duas confirmadas que já passaram (Gabriela
+  Souza às 10:00 e Marcos Barros às 15:00). No menu delas, Confirmar fica desabilitado.
+- **Só teclado:** a página só recebe `page.keyboard.press`. Para chegar a um elemento, o teste
+  aperta Tab (ou Shift+Tab) até o foco chegar nele, com um limite de 30 toques.
+- **O roteiro**, um `test.step` por passo:
+  1. hoje é quarta (o título e o `aria-current="date"`), mesmo com o navegador na quinta;
+  2. Tab até "Semana anterior" e Enter: semana de 25 a 31 de janeiro;
+  3. Tab até a segunda, 25, e Enter;
+  4. Shift+Tab até o filtro de status, que é escolhido com Enter, Home, setas e Enter:
+     "Confirmadas" deixa duas consultas;
+  5. Tab até o ⋯ da última (Marcos Barros) e Enter. O foco vai para Remarcar, porque Confirmar
+     está desabilitado. ↑ pula o Confirmar e dá a volta até "Marcar como não compareceu"; ↑ de
+     novo, "Marcar como realizada"; Enter;
+  6. a consulta sai da lista de confirmadas, o aviso aparece e o foco está no título do dia;
+  7. de volta a "Todos", Marcos Barros aparece como Realizada;
+  8. Tab até o ⋯ da Gabriela, Enter e Esc: o menu fecha e o foco volta ao ⋯ dela;
+  9. ↑ no ⋯ abre o menu no último item habilitado; Enter marca a falta, e o foco volta ao ⋯.
+- **Diferença do roteiro da etapa:** ele pede para conferir, depois de filtrar e mudar o status,
+  que o foco voltou ao ⋯. Com o filtro ligado, o ⋯ sai da tela junto com a consulta, então o teste
+  confere o aviso e o foco no título. A volta do foco ao ⋯ é conferida no passo 9, sem filtro.
+
+### axe
+
+- O axe roda em quatro momentos: tela carregada, menu ⋯ aberto, confirmação de cancelar e modal
+  de remarcar. O teste falha com qualquer violação séria ou crítica.
+- **O que ele achou na primeira rodada:** `label-content-name-mismatch` (séria). É a WCAG 2.5.3 (Label in Name; regra ACT 2ee8b8); no axe 4.14 ela não é experimental. Quem
+  usa comando de voz fala o que vê, e o nome precisa conter esse texto.
+  - **Faixa de dias:** o botão mostrava "QUA 3 3 consultas" e se chamava "quarta-feira, 3 de
+    fevereiro, 3 consultas". Agora o nome é o texto do botão, "qua 3, 3 consultas", e a data por
+    extenso vira a descrição (`aria-describedby`): o leitor de tela ainda ouve a data completa.
+  - **Itens desabilitados do menu:** o motivo ("Horário já passou") está escrito no item, mas era
+    só a descrição. Agora o nome é o texto do item inteiro: "Confirmar Horário já passou".
+  - Nos dois casos, um `{" "}` entre os pedaços de texto separa as palavras no nome. No layout em
+    coluna (flex), ele não aparece.
+- **Alternativa descartada:** desligar a regra ou filtrá-la no teste. O teste ficaria zerado sem
+  corrigir nada, e quem usa comando de voz continuaria sem conseguir falar o nome do dia.
+- **O que sobrou (aceito):** uma violação moderada, `region` (boas práticas), só com o menu aberto.
+  O menu fica num portal no `body`, fora do `<main>`. É de propósito desde a F4: no `body`, nenhum
+  `overflow` corta o menu. Ele é ligado ao botão (`aria-controls`) e só existe enquanto está
+  aberto.
+- Com o Select de status aberto, conferi uma vez com um teste temporário: nenhuma violação.
+
+### Dependências novas
+
+- **`@playwright/test`:** roda o e2e num navegador de verdade, com fuso (`timezoneId`) e relógio
+  (`page.clock`) controlados pelo teste. Já estava na stack combinada no `CLAUDE.md`.
+- **`@axe-core/playwright`:** roda o axe dentro da página aberta pelo Playwright. A etapa pede o
+  axe pelo nome.
+- O navegador não vem com o `bun install`. Na primeira vez:
+  `cd apps/web && bunx playwright install chromium`. No CI, `--with-deps` instala também as
+  bibliotecas do sistema.
+
+### CI
+
+- Um job à parte, `e2e`, sem Postgres (o front usa a API fake). Se falhar, o trace vai como
+  artefato, para abrir com `npx playwright show-trace`.
+- Não consegui ver o CI rodar daqui. Ele roda no próximo push.
+
+### Os testes pegam erro de verdade
+
+Quebrei o código de propósito e rodei o e2e de novo, uma quebra de cada vez:
+
+| Quebra                                           | Resultado no e2e                                      |
+| ------------------------------------------------ | ----------------------------------------------------- |
+| sem a linha que move o foco para o título        | falha: o título não recebe o foco                     |
+| "hoje" no fuso do navegador                      | falha: o título mostra "quinta-feira, 4 de fevereiro" |
+| o menu abre no primeiro item, mesmo desabilitado | falha: Remarcar não recebe o foco                     |
+| antes da correção do nome dos dias (1ª rodada)   | falha: o axe acusa os 7 botões da faixa               |
+
+Conferido antes dos commits:
+
+- os 2 testes e2e passando (22 e 32 s nas duas últimas rodadas, contando o build);
+- a suíte de unidade do web com `TZ=Asia/Tokyo` e com `TZ=UTC` (212 testes), além de lint,
+  typecheck e formatação.
