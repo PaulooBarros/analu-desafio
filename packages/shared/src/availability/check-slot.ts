@@ -32,6 +32,11 @@ export interface CheckSlotInput {
   durationMinutes: number;
   /** "Agora" injetado (instante ISO). A função nunca lê o relógio. */
   now: string;
+  /**
+   * Encaixe: a clínica marca de propósito fora das regras 1 a 3, com motivo registrado.
+   * A regra 4 (sobreposição) continua valendo: duas consultas no mesmo horário não cabem.
+   */
+  isOverride?: boolean;
 }
 
 /**
@@ -41,6 +46,7 @@ export interface CheckSlotInput {
  *   2. cabe inteiro num intervalo de trabalho
  *   3. não toca bloqueio da clínica nem do profissional
  *   4. não sobrepõe consulta não cancelada
+ * No encaixe (isOverride), só a regra 4 é checada.
  */
 export function checkSlot(input: CheckSlotInput): SlotCheck {
   const zone = input.clinic.timezone;
@@ -50,11 +56,13 @@ export function checkSlot(input: CheckSlotInput): SlotCheck {
 
   // Cada checagem devolve a recusa, ou null se passou.
   // O ?? só chama a próxima quando a anterior deu null: é isso que garante a ordem.
+  const agendaRefusal = input.isOverride
+    ? null // encaixe: as regras da agenda (1 a 3) não se aplicam
+    : (checkAdvanceAndHorizon(input.clinic, start, now) ??
+      checkWorkingHours(input.professional, start, end, zone) ??
+      checkBlocks([...input.clinic.blocks, ...input.professional.blocks], start, end, zone));
   const refusal =
-    checkAdvanceAndHorizon(input.clinic, start, now) ??
-    checkWorkingHours(input.professional, start, end, zone) ??
-    checkBlocks([...input.clinic.blocks, ...input.professional.blocks], start, end, zone) ??
-    checkConflicts(input.professional.id, input.appointments, start, end, zone);
+    agendaRefusal ?? checkConflicts(input.professional.id, input.appointments, start, end, zone);
 
   return refusal === null ? { ok: true } : { ok: false, ...refusal };
 }

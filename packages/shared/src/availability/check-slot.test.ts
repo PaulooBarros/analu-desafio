@@ -8,6 +8,7 @@ interface CheckOptions {
   appointments?: Appointment[];
   clinic?: Clinic;
   professional?: Professional;
+  isOverride?: boolean;
 }
 
 /** Atalho: checa um início (horário de São Paulo) com a clínica e a profissional padrão. */
@@ -19,6 +20,7 @@ function check(startsAt: string, options: CheckOptions = {}) {
     startsAt,
     durationMinutes: options.durationMinutes ?? 30,
     now: NOW,
+    isOverride: options.isOverride,
   });
 }
 
@@ -241,6 +243,34 @@ describe("checkSlot — ordem dos motivos (vale a primeira regra que falha)", ()
       code,
       reason,
     });
+  });
+});
+
+describe("checkSlot — encaixe (isOverride)", () => {
+  // Encaixe: a clínica marca de propósito fora das regras 1 a 3, com motivo registrado.
+  test.each([
+    { case: "antes da antecedência mínima", startsAt: "2027-02-01T07:30:00-03:00" },
+    { case: "depois do horizonte", startsAt: "2027-04-05T09:00:00-03:00" },
+    { case: "domingo, sem expediente", startsAt: "2027-02-07T10:00:00-03:00" },
+    { case: "na hora do almoço", startsAt: "2027-02-03T12:30:00-03:00" },
+    { case: "no Carnaval (bloqueio da clínica)", startsAt: "2027-02-16T10:00:00-03:00" },
+    { case: "na reunião (bloqueio de meio período)", startsAt: "2027-02-04T14:30:00-03:00" },
+  ])("aceita encaixe $case", ({ startsAt }) => {
+    expect(check(startsAt, { isOverride: true })).toEqual(FREE);
+  });
+
+  test("encaixe sobreposto a outra consulta continua recusado", () => {
+    const appointments = [
+      makeAppointment({ startsAt: "2027-02-07T13:00:00Z", endsAt: "2027-02-07T13:30:00Z" }),
+    ];
+
+    // Domingo 10:15 em São Paulo: fora do expediente (o encaixe libera), mas em cima da
+    // consulta das 10:00 (o encaixe não libera).
+    expect(check("2027-02-07T10:15:00-03:00", { isOverride: true, appointments })).toEqual(TAKEN);
+  });
+
+  test("sem isOverride, as regras continuam valendo", () => {
+    expect(check("2027-02-07T10:00:00-03:00", { isOverride: false })).toEqual(OUTSIDE_HOURS);
   });
 });
 
