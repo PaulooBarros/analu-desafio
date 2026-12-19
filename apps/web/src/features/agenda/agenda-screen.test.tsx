@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DateTime } from "luxon";
+import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { describe, expect, test, vi } from "vitest";
 import type { StatusChange } from "@/lib/fake-api";
 import { AgendaScreen } from "./agenda-screen";
@@ -98,16 +99,26 @@ function createStubApi() {
   } satisfies AgendaApi;
 }
 
-function renderAgenda(api = createStubApi()) {
+function renderAgenda(api = createStubApi(), searchParams = "") {
   // retry: false: no teste, uma falha aparece na hora, sem novas tentativas automáticas.
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const user = userEvent.setup();
+  // A URL do teste: começa com `searchParams`, guarda as mudanças (hasMemory) e avisa cada uma.
+  const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
   render(
-    <QueryClientProvider client={queryClient}>
-      <AgendaScreen api={api} now={() => NOW} />
-    </QueryClientProvider>,
+    <NuqsTestingAdapter searchParams={searchParams} hasMemory onUrlUpdate={onUrlUpdate}>
+      <QueryClientProvider client={queryClient}>
+        <AgendaScreen api={api} now={() => NOW} />
+      </QueryClientProvider>
+    </NuqsTestingAdapter>,
   );
-  return { api, user };
+  /** A última atualização da URL feita pela tela. */
+  const lastUrlUpdate = () => {
+    const call = onUrlUpdate.mock.lastCall;
+    if (!call) throw new Error("a URL não foi atualizada");
+    return call[0];
+  };
+  return { api, user, onUrlUpdate, lastUrlUpdate };
 }
 
 const dayButton = (name: RegExp) => screen.getByRole("button", { name });
@@ -512,6 +523,59 @@ describe("AgendaScreen", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(api.reschedule).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: NATALIA_MENU })).toHaveFocus();
+    });
+  });
+
+  describe("estado na URL", () => {
+    test("abre no dia, nos filtros e na busca que estão na URL", async () => {
+      renderAgenda(createStubApi(), "?dia=2027-02-01&status=done&busca=bru");
+
+      expect(
+        await screen.findByRole("heading", { name: "segunda-feira, 1 de fevereiro" }),
+      ).toBeVisible();
+      expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent("Realizadas");
+      expect(screen.getByLabelText("Buscar paciente no dia")).toHaveValue("bru");
+      const items = await screen.findAllByRole("listitem");
+      expect(items).toHaveLength(1);
+      expect(items[0]).toHaveTextContent("Bruno Dias");
+    });
+
+    test("escolher dia, filtros e busca grava na URL; hoje e Todos saem dela", async () => {
+      const { user, lastUrlUpdate } = renderAgenda();
+      await screen.findByText("João Souza");
+
+      await user.click(dayButton(/segunda-feira, 1 de fevereiro/));
+      await waitFor(() => expect(lastUrlUpdate().queryString).toBe("?dia=2027-02-01"));
+      // Trocar de dia ou de filtro cria uma entrada no histórico: o "voltar" do navegador desfaz.
+      expect(lastUrlUpdate().options.history).toBe("push");
+
+      await user.click(screen.getByRole("combobox", { name: "Profissional" }));
+      await user.click(screen.getByRole("option", { name: "Dr. Rafael Fictício" }));
+      await waitFor(() =>
+        expect(lastUrlUpdate().searchParams.get("profissional")).toBe("prof-rafael"),
+      );
+
+      await user.type(screen.getByLabelText("Buscar paciente no dia"), "ana");
+      await waitFor(() => expect(lastUrlUpdate().searchParams.get("busca")).toBe("ana"));
+      // Cada letra digitada não vira uma entrada no histórico.
+      expect(lastUrlUpdate().options.history).toBe("replace");
+
+      await user.click(screen.getByRole("button", { name: "Hoje" }));
+      await waitFor(() => expect(lastUrlUpdate().searchParams.has("dia")).toBe(false));
+
+      await user.click(screen.getByRole("combobox", { name: "Profissional" }));
+      await user.click(screen.getByRole("option", { name: "Todos" }));
+      await waitFor(() => expect(lastUrlUpdate().searchParams.has("profissional")).toBe(false));
+    });
+
+    test("valores inválidos na URL são ignorados", async () => {
+      renderAgenda(createStubApi(), "?dia=2027-02-31&status=foo&profissional=prof-inexistente");
+
+      const items = await screen.findAllByRole("listitem");
+      expect(items).toHaveLength(3);
+      expect(screen.getByRole("heading", { name: "quarta-feira, 3 de fevereiro" })).toBeVisible();
+      expect(screen.getByRole("combobox", { name: "Profissional" })).toHaveTextContent("Todos");
+      expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent("Todos");
     });
   });
 

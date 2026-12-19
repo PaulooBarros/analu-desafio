@@ -25,6 +25,7 @@ import {
 import { formatDayName, formatTime } from "./format";
 import { statusChangeFailure } from "./labels";
 import { useAgendaData, type AgendaApi, type AgendaData } from "./use-agenda-data";
+import { useAgendaUrlState } from "./use-agenda-url-state";
 import {
   STATUS_FOR_ACTION,
   useReschedule,
@@ -42,11 +43,16 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
   // O relógio é lido uma vez por render: "hoje" e as regras do menu ⋯ usam o mesmo instante.
   const nowInstant = now();
   const today = localDateOf(nowInstant, CLINIC_TIMEZONE);
-  // O dia selecionado define a semana mostrada: um estado só, então dia e semana nunca
-  // ficam desencontrados.
-  const [selectedDay, setSelectedDay] = useState(today);
-  const [filters, setFilters] = useState<AgendaFilters>({ professionalId: "all", status: "all" });
-  const [query, setQuery] = useState("");
+  // Dia, filtros e busca moram na URL. O dia selecionado define a semana mostrada: um estado só,
+  // então dia e semana nunca ficam desencontrados.
+  const {
+    selectedDay,
+    filters: urlFilters,
+    query,
+    setSelectedDay,
+    setFilters,
+    setQuery,
+  } = useAgendaUrlState(today);
   // Consulta com o modal de remarcar aberto, ou null.
   const [rescheduling, setRescheduling] = useState<Appointment | null>(null);
   // Consulta com a confirmação de cancelar aberta, ou null.
@@ -63,6 +69,14 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
   const weekStart = mondayOf(selectedDay);
   const days = daysOfWeek(weekStart);
   const data = useAgendaData(api, weekStart);
+  // Um link com um profissional que não existe (mais) mostra todos, em vez de uma agenda vazia.
+  // Enquanto a lista de profissionais carrega, ainda não dá para saber: vale o que está na URL.
+  const isUnknownProfessional =
+    data.professionals.length > 0 &&
+    !data.professionals.some((professional) => professional.id === urlFilters.professionalId);
+  const filters: AgendaFilters = isUnknownProfessional
+    ? { ...urlFilters, professionalId: "all" }
+    : urlFilters;
   const updateStatus = useUpdateStatus(api, setFailedChange);
   const reschedule = useReschedule(api);
 
