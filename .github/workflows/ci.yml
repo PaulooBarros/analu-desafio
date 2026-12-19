@@ -62,3 +62,34 @@ jobs:
         run: bun run test
         env:
           TZ: Asia/Tokyo
+
+  e2e:
+    name: e2e (Playwright, navegador em Asia/Tokyo)
+    runs-on: ubuntu-latest
+    # Sem Postgres: o front usa a API fake, que mora no navegador.
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - run: bun install --frozen-lockfile
+
+      # O Chromium do Playwright e as bibliotecas do sistema de que ele precisa.
+      - name: Instala o Chromium
+        run: bunx playwright install --with-deps chromium
+        working-directory: apps/web
+
+      # Faz o build de produção, sobe na porta 3100 e roda os testes (apps/web/playwright.config.ts).
+      - name: Testes e2e
+        run: bun run e2e
+
+      # Se falhar, guarda o passo a passo (trace) para abrir com `npx playwright show-trace`.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-test-results
+          path: apps/web/test-results/
+          retention-days: 7
