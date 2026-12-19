@@ -123,9 +123,9 @@ que era e um aviso oferece "Tentar de novo".
 
 O front usa uma **API fake** em memória (`apps/web/src/lib/fake-api`), não a `apps/api`. Os dados
 são fictícios, gerados com seed. Cada chamada tem latência de 200–800 ms e **15% de chance de
-falha**, para mostrar os estados de carregamento e erro e o desfazer da atualização otimista. Para mudar a taxa de falha, copie
-`apps/web/.env.example` para `apps/web/.env.local` e ajuste `NEXT_PUBLIC_FAKE_API_FAILURE_RATE`
-(0 desliga, 1 falha sempre).
+falha**, para mostrar os estados de carregamento e erro e o desfazer da atualização otimista.
+Para mudar a taxa de falha, copie `apps/web/.env.example` para `apps/web/.env.local` e ajuste
+`NEXT_PUBLIC_FAKE_API_FAILURE_RATE` (0 desliga, 1 falha sempre).
 
 ## Testes
 
@@ -142,23 +142,26 @@ vezes, com a máquina em `TZ=UTC` e em `TZ=Asia/Tokyo`: o resultado só pode dep
 
 O que cada suíte prova:
 
-- **`packages/shared`** (65 testes, `bun test`): as regras puras, com um "agora" fixo.
+- **`packages/shared`** (72 testes, `bun test`): as regras puras, com um "agora" fixo.
   - Motor: as 4 regras do horário livre e a ordem dos motivos, os casos do enunciado (consulta que
     passa do fim do expediente, bloqueio de meio período, cancelada liberando o horário,
-    antecedência e horizonte) e a duração por serviço.
+    antecedência e horizonte), a duração por serviço e o fuso: clínica em Manaus e os dias de troca
+    do horário de verão em Nova York.
   - Menu ⋯: os 5 status, com o horário no futuro, no instante do início e no passado.
-- **`apps/api`** (52 testes, `bun test` + Postgres no banco `analu_test`, recriado sozinho): a API
+- **`apps/api`** (55 testes, `bun test` + Postgres no banco `analu_test`, recriado sozinho): a API
   com banco de verdade. Respostas 201, 409 e 422 com o motivo, 404 e 400; cancelar devolve o
   horário à disponibilidade; a constraint de exclusão; 20 marcações simultâneas resultando em uma
-  só; o seed; a OpenAPI.
-- **`apps/web`** (173 testes, Vitest + jsdom + Testing Library + user-event):
+  só; a clínica em Manaus; o seed; a OpenAPI.
+- **`apps/web`** (205 testes, Vitest + jsdom + Testing Library + user-event):
   - o menu ⋯ como o usuário usa: cada tecla, pulo dos desabilitados, foco devolvido ao ⋯, clique
     fora, atributos ARIA;
   - a conta da posição do menu (embaixo, vira para cima, bordas);
   - o Select dos filtros;
   - a tela da agenda: semana, dias, filtros, busca, carregamento, vazio, erro, ações mudando o
-    status e remarcar;
-  - o modal de remarcar e a API fake.
+    status, remarcar e a confirmação de cancelar;
+  - a atualização otimista: a mudança antes da resposta, o desfazer na falha e o "Tentar de novo";
+  - o estado na URL: abrir pela URL, gravar nela e ignorar valores inválidos;
+  - os modais, a conta de rolagem da faixa de dias e a API fake.
 - **e2e (Playwright):** não feito (ver "O que ficou de fora").
 
 ## Checklist dos desafios
@@ -216,8 +219,8 @@ Bônus
       compartilhado e o "voltar" do navegador desfaz a troca
 - [x] Remarcar abre um modal para escolher nova data e horário
 - [x] Cancelar pede confirmação, com o foco começando em "Voltar"
-- [ ] Layout para celular. Não ajustei a tela; só conferi que o menu ⋯ fica dentro da tela em
-      360 px.
+- [x] Layout para celular: em 360 px a faixa de dias rola de lado e mostra o dia selecionado,
+      botões e campos têm 44 px, os nomes quebram linha e o menu ⋯ fica dentro da tela
 - [x] Atualização otimista: o status muda na hora; se a API fake falhar, a consulta volta ao que
       era e um aviso oferece "Tentar de novo"
 
@@ -258,20 +261,26 @@ O registro completo, com as alternativas descartadas, está em [`docs/decisoes.m
   `<select>` nativo não aceita estilo.
 - **API fake no navegador:** dados determinísticos (seed + "agora" injetado), latência e falhas
   simuladas para exercitar os estados de carregamento e erro.
+- **Atualização otimista:** o status muda na hora; na falha, desfaz **só a consulta que falhou**
+  (restaurar a lista inteira apagaria outra mudança feita no meio tempo). Remarcar espera o
+  servidor, para a recusa "horário já ocupado" aparecer dentro do modal.
+- **Estado na URL (`nuqs`):** dia, filtros e busca, validados ao ler (data que não existe ou
+  status desconhecido viram o padrão). Trocar de dia ou filtro entra no histórico; digitar na
+  busca, não.
 
 ## O que ficou de fora e por quê
 
 Segui o que o enunciado recomenda: entregar o básico dos dois desafios bem feito, testado e
-explicado antes dos extras. Dos bônus, fiz primeiro os que mexem no centro de cada desafio. No
-back, a concorrência, porque a estratégia contra marcação dupla é um dos pontos avaliados. No
-front, o modal de remarcar, porque sem ele a ação Remarcar não fazia nada. O resto ficou de fora
-para entregar logo, com o que está pronto bem testado:
+explicado antes dos extras. Depois vieram todos os bônus dos dois desafios e o hard core de fuso
+horário. Ficaram de fora os itens mais caros, para não atrasar a entrega:
 
 - **Back, encaixe:** o schema já tem as colunas (`is_override`, `override_reason`) e a tabela
   `audit_log`, mas a rota não aceita encaixe. Faltam a validação do motivo, a gravação com
   auditoria e os testes.
-- **Front, bônus:** layout de celular.
-- **Front, e2e:** o teste com Playwright só com teclado e a checagem de acessibilidade com axe.
+- **Front, e2e (hard core):** o teste com Playwright só com teclado e a checagem de acessibilidade
+  com axe. O comportamento de teclado do menu ⋯ está coberto nos testes de componente (cada tecla,
+  foco devolvido), mas não num navegador de verdade rodando sozinho; o layout de celular foi
+  conferido à mão.
 - **Integração front ↔ back:** o front usa a API fake, que o enunciado permite. A tela conversa
   com os dados por uma interface (`AgendaApi`); ligar a API real seria implementá-la chamando a
   `apps/api`.

@@ -1418,3 +1418,65 @@ servem, quebrei o motor de propósito, com o processo em `TZ=UTC`:
   - "voltar" volta para a quarta, e "avançar" vai de novo para a terça;
   - recarregar mantém a terça e o filtro;
   - "Hoje" tira o `dia` da URL.
+
+## Etapa F7 — Layout no celular
+
+Ponto de partida, olhando a tela em 360 px:
+
+- **Funcionava:** filtros empilhados, cada consulta em bloco (hora à esquerda; nome, serviço e
+  status empilhados; ⋯ à direita), menu ⋯ dentro da tela.
+- **Problemas:**
+  - os 7 dias espremidos, com uns 41 px de largura cada;
+  - nomes cortados com "…" (o profissional sumia);
+  - botões e campos com 32 a 40 px de altura.
+
+### Faixa de dias que rola de lado
+
+- **O quê:** abaixo de 640 px (`sm`), a faixa vira uma fileira que rola na horizontal e para em
+  cada dia (`snap-x`). Cada dia mede 48 px ou mais. A partir de `sm`, volta a grade de 7 colunas.
+- **O dia selecionado sempre aparece inteiro:** quando ele muda (clique, troca de semana, URL,
+  "voltar"), um efeito no `DayStrip` rola **só a faixa** até ele.
+  - A conta é uma função pura, `scrollLeftToReveal`, com 5 testes: já visível, escondido à
+    direita, escondido à esquerda, cortado só um pouco e o primeiro dia sem rolar para trás do
+    começo.
+  - **Alternativa descartada:** `element.scrollIntoView()`. Rola também a página: depois de um
+    "voltar" com a página rolada para baixo, ela pularia para a faixa.
+- **Anel de foco:** um contêiner que rola corta o que passa da borda dele, e o anel de foco fica
+  4 px para fora do botão. A faixa tem `p-1` (folga para o anel) e `-m-1` (para não sair do
+  lugar). A conta de rolagem usa a mesma folga.
+- **Por que rolar, e não espremer:** a semana inteira cabia em 360 px, mas com alvos de 41 px. Em
+  320 px (ou com zoom), ficariam ainda menores. Rolando, o dia cortado na borda mostra que há mais
+  para o lado.
+
+### Alvos de toque de 44 px
+
+- Botões, campos, setas da semana, o gatilho do `Select` e o ⋯ passam a ter 44 px no celular e
+  40 px a partir de `sm`, onde o ponteiro é o mouse.
+- Os botões do aviso de falha já tinham 44 px.
+
+### Textos que quebram linha
+
+- No celular, o nome do paciente e o "serviço · profissional" quebram linha em vez de cortar com
+  "…". A partir de `sm` há espaço, e o corte em uma linha continua.
+- **Cards:** cada consulta já vira um bloco empilhado no celular. Mantive a lista com divisórias
+  em vez de cartões separados: separá-los só gastaria espaço vertical, sem mostrar nada a mais.
+
+### O aviso de falha no celular
+
+- Em 360 px o texto fica em cima e os botões embaixo, à direita.
+- **O aviso não cobre a lista:** ele fica fixo no pé da tela. Enquanto está aberto, a página ganha
+  espaço embaixo (`pb-40`). Sem isso, a última consulta (e o ⋯ dela, quando recebe o foco)
+  poderia ficar escondida atrás do aviso.
+
+### Conferido no navegador (Edge headless, celular de 360 px)
+
+- **Faixa:** rola de lado. Abrindo com o domingo selecionado, ela rola sozinha até ele.
+- **Nomes:** "Dr. Rafael Fictício" quebra linha em vez de cortar.
+- **Menu ⋯** da última consulta, no fim da tela: abre para cima, dentro das margens.
+- **Confirmação de cancelar:** cabe na tela, com os botões de 44 px.
+- **Aviso de falha** (API fake com 50% de falha, até uma confirmação falhar): a consulta volta para
+  "Aguardando confirmação". Com a página rolada até o fim, a última consulta termina em 479 px e o
+  aviso começa em 510 px.
+- **Desktop (1280 px):** continua com a grade de 7 dias e controles de 40 px.
+- O jsdom não calcula layout, então nada disso entra nos testes automáticos. Isso fica para o e2e
+  (F8).
