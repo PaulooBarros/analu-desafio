@@ -910,8 +910,8 @@ de posicionamento.
 - **Falha:** aparece um aviso simples (`role="alert"`, "Não foi possível atualizar a consulta de
   X. Tente de novo."), e o status na tela continua o de antes. A API fake falha 15% das vezes;
   sem esse aviso a falha passaria em silêncio. Na F6 ele vira o toast com "Tentar de novo".
-- **Remarcar** ainda não faz nada ao ser escolhido: ele abre o modal de data e horário da etapa
-  F5.
+- **Remarcar** ainda não fazia nada nesta etapa. Ele passou a abrir o modal de data e horário na
+  etapa F5 (parte 1, mais abaixo).
 
 ### Lint do React Compiler
 
