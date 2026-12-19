@@ -1289,3 +1289,67 @@ servem, quebrei o motor de propósito, com o processo em `TZ=UTC`:
 - **Alternativa descartada:** um `--force` na segunda rodada. Funcionaria no CI, mas deixaria o
   cache errado na máquina de quem roda os testes trocando o `TZ`.
 - Conferido antes do commit: a suíte inteira passa com `TZ=UTC` e com `TZ=Asia/Tokyo`.
+
+## Etapa F6 — Atualização otimista, desfeita na falha
+
+### O que faz
+
+- Confirmar, Cancelar (depois da confirmação), Realizada e Não compareceu mudam o status na tela
+  **na hora**, antes de a API responder. A contagem da faixa de dias muda junto, porque é
+  calculada da mesma lista.
+- Se a API falhar (a fake falha 15% das vezes), a consulta volta ao que era. Aparece o aviso "Não
+  foi possível confirmar a consulta de X. A mudança foi desfeita.", com "Tentar de novo" e
+  "Fechar aviso".
+
+### Como (TanStack Query, `useUpdateStatus`)
+
+- `onMutate`: cancela buscas da semana que estejam a caminho e troca a consulta no cache pela
+  versão com o status novo. Cancelar as buscas evita que uma resposta antiga chegue depois e apague
+  a mudança.
+- `onError`: põe de volta **só a consulta que falhou**, na versão que a tela mostrava quando a ação
+  foi escolhida, e avisa a tela (`onFailure`).
+- `onSuccess`: troca pela consulta que o servidor devolveu, a versão gravada de fato.
+- **Alternativas descartadas:**
+  - Guardar uma cópia da lista inteira no `onMutate` e restaurá-la no erro, como no exemplo da
+    documentação do TanStack: se duas mudanças estiverem esperando resposta e a primeira falhar,
+    a restauração apagaria a segunda.
+  - `invalidateQueries` no `onSettled`, buscando a semana de novo depois de cada mudança: a
+    resposta já traz a consulta gravada, e a busca extra seria mais uma chamada que falha 15% das
+    vezes.
+
+### Remarcar não é otimista
+
+- **O quê:** a remarcação continua esperando a API, com "Remarcando…" no botão do modal.
+- **Por quê:** a API pode recusar por regra de negócio ("horário já ocupado"). Esperando, o motivo
+  aparece dentro do modal, com a pessoa ainda escolhendo o horário. Otimista, o modal fecharia, a
+  consulta pularia para o horário novo e depois voltaria, e a pessoa teria que abrir tudo de novo.
+
+### O aviso de falha
+
+- Uma região `role="status"` fica sempre na página, mesmo vazia. Quando o aviso aparece dentro
+  dela, o leitor de tela anuncia sem tirar o foco do que a pessoa estava fazendo.
+- **Não some sozinho:** tem botões, e quem usa teclado ou leitor de tela precisa de tempo para
+  chegar até eles.
+- "Tentar de novo" manda a mesma mudança outra vez, de novo otimista. "Fechar aviso" só fecha.
+  Nos dois casos, o botão clicado some com o aviso, então o foco vai para o título do dia em vez
+  de se perder no `body`.
+- O texto muda conforme a ação (`statusChangeFailure`, função pura com teste): "confirmar a
+  consulta de X", "cancelar a consulta de X", "marcar a consulta de X como realizada", "registrar a
+  falta de X".
+- Os botões do aviso têm 44 px de altura, o alvo de toque mínimo.
+
+### Testes
+
+- **Tela (`agenda-screen.test.tsx`):** a API do teste devolve uma promessa que o próprio teste
+  resolve ou rejeita (`deferred`). Assim dá para olhar a tela no meio do caminho:
+  - o status novo aparece antes da resposta;
+  - na falha, o status volta, o aviso aparece, "Tentar de novo" chama a API outra vez e acerta, e
+    o foco vai para o título do dia;
+  - "Fechar aviso" não chama a API de novo;
+  - a contagem do dia cai na hora (cancelando com o filtro de pendentes).
+- **Mensagem (`labels.test.ts`):** o texto de cada uma das 4 mudanças.
+- **Quebrando de propósito:**
+  - sem a troca no `onMutate`, 3 testes falham;
+  - sem o desfazer no `onError`, 2 testes falham.
+- O teste do carregamento passou a achar o texto "Carregando consultas…" dentro de um
+  `role="status"`, porque agora há duas regiões com esse papel na tela.

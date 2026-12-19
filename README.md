@@ -116,9 +116,12 @@ embaixo. Escolher uma ação muda o status da consulta na tela. **Remarcar** abr
 escolher a nova data e o horário, sempre no fuso da clínica. **Cancelar** pede confirmação antes,
 porque não se desfaz.
 
+As mudanças de status aparecem na hora (atualização otimista). Se a API falhar, a consulta volta ao
+que era e um aviso oferece "Tentar de novo".
+
 O front usa uma **API fake** em memória (`apps/web/src/lib/fake-api`), não a `apps/api`. Os dados
 são fictícios, gerados com seed. Cada chamada tem latência de 200–800 ms e **15% de chance de
-falha**, para mostrar os estados de carregamento e erro. Para mudar a taxa de falha, copie
+falha**, para mostrar os estados de carregamento e erro e o desfazer da atualização otimista. Para mudar a taxa de falha, copie
 `apps/web/.env.example` para `apps/web/.env.local` e ajuste `NEXT_PUBLIC_FAKE_API_FAILURE_RATE`
 (0 desliga, 1 falha sempre).
 
@@ -212,8 +215,8 @@ Bônus
 - [x] Cancelar pede confirmação, com o foco começando em "Voltar"
 - [ ] Layout para celular. Não ajustei a tela; só conferi que o menu ⋯ fica dentro da tela em
       360 px.
-- [ ] Atualização otimista. A API fake falha 15% das vezes e a tela avisa a falha, mas a mudança
-      só aparece quando a API responde.
+- [x] Atualização otimista: o status muda na hora; se a API fake falhar, a consulta volta ao que
+      era e um aviso oferece "Tentar de novo"
 
 Hard core
 
@@ -264,7 +267,7 @@ para entregar logo, com o que está pronto bem testado:
 - **Back, encaixe:** o schema já tem as colunas (`is_override`, `override_reason`) e a tabela
   `audit_log`, mas a rota não aceita encaixe. Faltam a validação do motivo, a gravação com
   auditoria e os testes.
-- **Front, bônus:** filtros na URL, layout de celular e atualização otimista com desfazer na falha.
+- **Front, bônus:** filtros na URL e layout de celular.
 - **Front, e2e:** o teste com Playwright só com teclado e a checagem de acessibilidade com axe.
 - **Integração front ↔ back:** o front usa a API fake, que o enunciado permite. A tela conversa
   com os dados por uma interface (`AgendaApi`); ligar a API real seria implementá-la chamando a
