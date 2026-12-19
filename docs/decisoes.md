@@ -1188,3 +1188,46 @@ Os ganchos `beforeAll`/`beforeEach` que preparam o banco passavam do limite padr
   como arquivo novo no `git status` depois de cada `bun run dev`.
 - **Alternativa descartada:** commitar o arquivo, como o próprio texto sugere. Também deixaria a
   árvore limpa, mas poria no repositório um texto que não faz parte da solução.
+
+## Etapa F5 (parte 2) — Confirmação antes de cancelar
+
+### O que faz
+
+- Escolher "Cancelar" no menu ⋯ abre a pergunta "Cancelar a consulta de X às 14:30?", com "Consulta
+  de quarta-feira, 3 de fevereiro. Essa ação não pode ser desfeita."
+- Dois botões: "Voltar" e "Cancelar consulta" (vermelho). Só o segundo chama a API.
+- Confirmar fecha o modal na hora e manda a mudança de status, pelo mesmo caminho das outras ações
+  do menu.
+
+### Padrão "alert dialog" do W3C, com o Radix Dialog
+
+- **O quê:** o mesmo `@radix-ui/react-dialog` do modal de remarcar, com `role="alertdialog"` no
+  conteúdo. É o papel que o W3C indica para um modal que interrompe a pessoa para confirmar algo
+  importante.
+- **Foco na opção segura:** "Voltar" vem primeiro no DOM, e o Radix foca o primeiro botão ao
+  abrir. Um Enter apressado só fecha o modal (há teste para isso).
+- **Clicar fora ou Esc** fecham como "Voltar": nada é cancelado.
+- **Alternativa descartada:** `@radix-ui/react-alert-dialog`. Faria o mesmo (papel, foco) com uma
+  dependência a mais, e o CLAUDE.md libera só o Radix Dialog.
+
+### Foco ao fechar: um hook para os dois modais
+
+- A lógica de devolver o foco ao ⋯ que abriu o modal saiu do modal de remarcar para
+  `useReturnFocus`, porque agora são dois modais com a mesma necessidade.
+- O caso novo: com o filtro "Aguardando confirmação", a consulta cancelada sai da lista, e o ⋯
+  dela some junto. O foco vai para o título do dia, como na remarcação para outro dia.
+
+### Testes
+
+- **Modal (`cancel-dialog.test.tsx`, 6 testes):**
+  - a pergunta com nome, horário e o aviso, como `alertdialog`;
+  - foco começando em "Voltar";
+  - Enter logo depois de abrir não cancela;
+  - confirmar chama uma vez e devolve o foco;
+  - Esc e "Voltar" fecham sem cancelar e devolvem o foco.
+- **Tela (`agenda-screen.test.tsx`, 3 testes novos):**
+  - confirmar cancela e devolve o foco ao ⋯;
+  - "Voltar" não chama a API;
+  - com o filtro de pendentes, a consulta sai da lista e o foco vai para o título do dia.
+- O teste de falha da mudança de status passou a usar "Marcar como realizada": com "Cancelar"
+  ele testaria também a confirmação.
