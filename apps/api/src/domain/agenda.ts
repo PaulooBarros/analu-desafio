@@ -2,6 +2,7 @@
 // Não sabem nada de HTTP: devolvem resultados ({ ok: true, ... } ou { ok: false, error }) e
 // as rotas decidem o status HTTP.
 import {
+  SLOT_TAKEN,
   checkSlot,
   getAvailability,
   getMenuActions,
@@ -13,6 +14,7 @@ import {
 import { DateTime } from "luxon";
 import type { Clock } from "../clock";
 import type { Db } from "../db/client";
+import { PG_EXCLUSION_VIOLATION, postgresErrorCode } from "../db/errors";
 import {
   cancelAppointmentById,
   findActiveAppointmentsBetween,
@@ -101,7 +103,7 @@ export async function bookAppointment(
   const endsAt = startsAt.plus({ minutes: service.durationMinutes });
 
   // Mensagem amigável: a regra pura diz se o horário está livre e, se não, por quê.
-  // (A garantia contra marcação dupla simultânea é a constraint do banco — etapa B4.)
+  // Não é a garantia contra marcação dupla: veja o catch do insert, logo abaixo.
   const check = checkSlot({
     clinic: context.clinic,
     professional: context.professional,
@@ -119,14 +121,24 @@ export async function bookAppointment(
     return { ok: false, error: "SLOT_REFUSED", code: check.code, reason: check.reason };
   }
 
-  const appointment = await insertAppointment(db, {
-    professionalId: input.professionalId,
-    serviceId: input.serviceId,
-    patientName: input.patientName,
-    startsAt: startsAt.toJSDate(),
-    endsAt: endsAt.toJSDate(),
-  });
-  return { ok: true, appointment };
+  try {
+    const appointment = await insertAppointment(db, {
+      professionalId: input.professionalId,
+      serviceId: input.serviceId,
+      patientName: input.patientName,
+      startsAt: startsAt.toJSDate(),
+      endsAt: endsAt.toJSDate(),
+    });
+    return { ok: true, appointment };
+  } catch (error) {
+    // Outra marcação para o mesmo horário passou pela checagem acima ao mesmo tempo que esta
+    // (as duas leram "livre" antes de qualquer uma gravar). A constraint de exclusão do banco
+    // deixou só a primeira entrar; esta recebe o mesmo "horário já ocupado" da checagem.
+    if (postgresErrorCode(error) === PG_EXCLUSION_VIOLATION) {
+      return { ok: false, error: "SLOT_REFUSED", ...SLOT_TAKEN };
+    }
+    throw error;
+  }
 }
 
 // ---- Cancelamento e listagem ----
