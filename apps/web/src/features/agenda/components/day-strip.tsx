@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { scrollLeftToReveal } from "../day-strip-scroll";
 import {
   formatAppointmentCount,
   formatDayName,
@@ -14,9 +16,35 @@ interface DayStripProps {
   onSelect: (day: string) => void;
 }
 
+/** Espaço do anel de foco (2 px de contorno + 2 px de afastamento), para a rolagem não cortá-lo. */
+const FOCUS_RING_SPACE = 4;
+
 export function DayStrip({ days, counts, selectedDay, today, onSelect }: DayStripProps) {
+  const stripRef = useRef<HTMLDivElement>(null);
+
+  // No celular a faixa rola de lado: o dia selecionado (escolhido aqui, pela semana ou pela URL)
+  // sempre aparece inteiro. Só a faixa rola; a página fica parada.
+  useEffect(() => {
+    const strip = stripRef.current;
+    const selected = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!strip || !selected) return;
+    strip.scrollLeft = scrollLeftToReveal(
+      { start: selected.offsetLeft, size: selected.offsetWidth },
+      { start: strip.scrollLeft, size: strip.clientWidth },
+      FOCUS_RING_SPACE,
+    );
+  }, [selectedDay]);
+
   return (
-    <div role="group" aria-label="Dias da semana" className="grid grid-cols-7 gap-1 sm:gap-2">
+    // Celular: uma fileira que rola de lado, parando em cada dia (snap), com dias de 48 px ou
+    // mais. A partir de 640 px (sm): a grade de 7 colunas, sem rolagem. O p-1/-m-1 dá espaço ao
+    // anel de foco dentro da área que rola (senão ele seria cortado) sem tirar a faixa do lugar.
+    <div
+      ref={stripRef}
+      role="group"
+      aria-label="Dias da semana"
+      className="relative -m-1 flex snap-x snap-mandatory scroll-px-1 gap-1.5 overflow-x-auto p-1 sm:m-0 sm:grid sm:grid-cols-7 sm:gap-2 sm:overflow-visible sm:p-0"
+    >
       {days.map((day) => {
         const isSelected = day === selectedDay;
         const isToday = day === today;
@@ -37,7 +65,7 @@ export function DayStrip({ days, counts, selectedDay, today, onSelect }: DayStri
             onClick={() => onSelect(day)}
             // As mesmas variáveis decidem o ARIA e o visual: o que se vê e o que o leitor de
             // tela anuncia não têm como ficar diferentes.
-            className={`flex flex-col items-center gap-0.5 rounded-lg border px-1 py-2 sm:py-3 ${dayStyle(isSelected, isToday)}`}
+            className={`flex min-w-12 flex-1 shrink-0 snap-start flex-col items-center gap-0.5 rounded-lg border px-1 py-2 sm:min-w-0 sm:py-3 ${dayStyle(isSelected, isToday)}`}
           >
             <span className="text-xs font-medium uppercase">{formatWeekdayShort(day)}</span>
             <span className="text-xl font-semibold tabular-nums">{formatDayOfMonth(day)}</span>
