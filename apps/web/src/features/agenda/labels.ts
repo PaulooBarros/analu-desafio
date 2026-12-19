@@ -1,5 +1,6 @@
 // Textos dos status, em português.
 import type { AppointmentStatus } from "@analu/shared";
+import type { StatusChange } from "@/lib/fake-api";
 import type { StatusFilter } from "./filters";
 
 /** Status de uma consulta, no badge (singular). */
@@ -23,3 +24,16 @@ export const STATUS_FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "cancelled", label: "Canceladas" },
   { value: "no_show", label: "Não compareceu" },
 ];
+
+/** O que não deu certo, em cada mudança de status (sem o "Não foi possível"). */
+const FAILED_CHANGE: Record<StatusChange, (patientName: string) => string> = {
+  confirmed: (patientName) => `confirmar a consulta de ${patientName}`,
+  cancelled: (patientName) => `cancelar a consulta de ${patientName}`,
+  done: (patientName) => `marcar a consulta de ${patientName} como realizada`,
+  no_show: (patientName) => `registrar a falta de ${patientName}`,
+};
+
+/** Aviso de quando uma mudança de status falha: a tela já mostrou a mudança e voltou atrás. */
+export function statusChangeFailure(patientName: string, status: StatusChange): string {
+  return `Não foi possível ${FAILED_CHANGE[status](patientName)}. A mudança foi desfeita.`;
+}
