@@ -50,5 +50,15 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-      - name: Testes
+      - name: Testes (máquina em UTC)
         run: bun run test
+        env:
+          TZ: UTC
+
+      # Os mesmos testes com a máquina em outro fuso: o resultado só pode depender do fuso da
+      # clínica, nunca do fuso do servidor ou do navegador. O TZ entra na chave do cache do turbo
+      # (turbo.json), então esta rodada executa os testes de novo em vez de repetir o resultado.
+      - name: Testes (máquina em Asia/Tokyo)
+        run: bun run test
+        env:
+          TZ: Asia/Tokyo

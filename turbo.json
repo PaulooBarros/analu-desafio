@@ -10,6 +10,7 @@
       "persistent": true
     },
     "test": {
+      "env": ["TZ"],
       "outputs": []
     },
     "lint": {
