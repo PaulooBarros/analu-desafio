@@ -8,6 +8,7 @@ import { CLINIC_TIMEZONE } from "@/lib/clinic";
 import type { Now } from "@/lib/clock";
 import { EmptyState, ErrorState, LoadingState } from "./components/agenda-states";
 import { AppointmentList } from "./components/appointment-list";
+import { CancelDialog } from "./components/cancel-dialog";
 import { DayStrip } from "./components/day-strip";
 import { FilterBar } from "./components/filter-bar";
 import { RescheduleDialog } from "./components/reschedule-dialog";
@@ -41,10 +42,13 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
   const [query, setQuery] = useState("");
   // Consulta com o modal de remarcar aberto, ou null.
   const [rescheduling, setRescheduling] = useState<Appointment | null>(null);
+  // Consulta com a confirmação de cancelar aberta, ou null.
+  const [cancelling, setCancelling] = useState<Appointment | null>(null);
   // Aviso de sucesso da última remarcação. Fica até a próxima ação.
   const [notice, setNotice] = useState<string | null>(null);
   const dayTitleId = useId();
-  // Recebe o foco quando a consulta remarcada sai da lista (o ⋯ que abriu o modal some com ela).
+  // Recebe o foco quando a consulta sai da lista depois de um modal (o ⋯ que abriu o modal some
+  // com ela): remarcada para outro dia, ou cancelada com o filtro de status ligado.
   const dayTitleRef = useRef<HTMLHeadingElement>(null);
 
   const weekStart = mondayOf(selectedDay);
@@ -58,6 +62,10 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
     if (actionId === "reschedule") {
       reschedule.reset(); // o modal abre sem o erro de uma tentativa anterior
       setRescheduling(appointment);
+      return;
+    }
+    if (actionId === "cancel") {
+      setCancelling(appointment); // cancelar não se desfaz: pede confirmação antes
       return;
     }
     updateStatus.mutate({ appointment, status: STATUS_FOR_ACTION[actionId] });
@@ -168,6 +176,18 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
             )
           }
           onClose={() => setRescheduling(null)}
+          fallbackFocusRef={dayTitleRef}
+        />
+      )}
+
+      {cancelling && (
+        <CancelDialog
+          appointment={cancelling}
+          onConfirm={() => {
+            updateStatus.mutate({ appointment: cancelling, status: "cancelled" });
+            setCancelling(null);
+          }}
+          onClose={() => setCancelling(null)}
           fallbackFocusRef={dayTitleRef}
         />
       )}

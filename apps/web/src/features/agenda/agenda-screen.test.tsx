@@ -295,12 +295,59 @@ describe("AgendaScreen", () => {
       await screen.findByText("Natália Lima");
 
       await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
-      await user.click(screen.getByRole("menuitem", { name: "Cancelar" }));
+      await user.click(screen.getByRole("menuitem", { name: "Marcar como realizada" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "Não foi possível atualizar a consulta de Natália Lima",
       );
       expect(within(nataliaItem()).getByText("Aguardando confirmação")).toBeInTheDocument();
+    });
+
+    test("Cancelar pede confirmação; confirmar cancela e devolve o foco ao ⋯", async () => {
+      const { api, user } = renderAgenda();
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Cancelar" }));
+
+      const dialog = screen.getByRole("alertdialog", {
+        name: "Cancelar a consulta de Natália Lima às 10:00?",
+      });
+      expect(api.updateStatus).not.toHaveBeenCalled();
+
+      await user.click(within(dialog).getByRole("button", { name: "Cancelar consulta" }));
+
+      expect(api.updateStatus).toHaveBeenCalledExactlyOnceWith("natalia", "cancelled");
+      expect(await within(nataliaItem()).findByText("Cancelada")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: NATALIA_MENU })).toHaveFocus();
+    });
+
+    test("Voltar na confirmação não cancela e devolve o foco ao ⋯", async () => {
+      const { api, user } = renderAgenda();
+      await screen.findByText("Natália Lima");
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Cancelar" }));
+      await user.click(screen.getByRole("button", { name: "Voltar" }));
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(api.updateStatus).not.toHaveBeenCalled();
+      expect(within(nataliaItem()).getByText("Aguardando confirmação")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: NATALIA_MENU })).toHaveFocus();
+    });
+
+    test("cancelar com o filtro de pendentes tira a consulta da lista e o foco vai para o título do dia", async () => {
+      const { user } = renderAgenda();
+      await screen.findByText("Natália Lima");
+      await user.click(screen.getByRole("combobox", { name: "Status" }));
+      await user.click(screen.getByRole("option", { name: "Aguardando confirmação" }));
+
+      await user.click(screen.getByRole("button", { name: NATALIA_MENU }));
+      await user.click(screen.getByRole("menuitem", { name: "Cancelar" }));
+      await user.click(screen.getByRole("button", { name: "Cancelar consulta" }));
+
+      expect(await screen.findByText("Nenhuma consulta neste dia")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "quarta-feira, 3 de fevereiro" })).toHaveFocus();
     });
 
     test("Remarcar abre o modal; salvar muda o horário na lista e devolve o foco ao ⋯", async () => {
