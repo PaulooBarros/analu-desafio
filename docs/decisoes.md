@@ -1179,3 +1179,12 @@ Os ganchos `beforeAll`/`beforeEach` que preparam o banco passavam do limite padr
   - Preparar o banco no preload (`test/setup.ts`), fora dos ganchos com limite de tempo: resolve
     as migrations, mas não a limpeza das tabelas antes de cada teste, que também ficava lenta.
 - O CI roda o mesmo `bun run test` e já passava; com a correção, ele também roda um pacote por vez.
+
+### `apps/web/AGENTS.md` fica fora do Git
+
+- **O quê:** o Next 16 cria `apps/web/AGENTS.md` toda vez que roda `next dev`. É um texto de
+  instruções para assistentes de IA, não código do projeto. Ele entrou no `.gitignore`.
+- **Por quê:** é gerado pela ferramenta, e não fui eu quem escreveu. Sem o ignore, ele aparece
+  como arquivo novo no `git status` depois de cada `bun run dev`.
+- **Alternativa descartada:** commitar o arquivo, como o próprio texto sugere. Também deixaria a
+  árvore limpa, mas poria no repositório um texto que não faz parte da solução.
