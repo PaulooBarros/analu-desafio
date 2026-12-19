@@ -73,13 +73,15 @@ function AppointmentItem({
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        {/* No celular, nome e serviço quebram linha em vez de cortar com "…": a tela é estreita, e o
+            nome do profissional sumiria. A partir de sm, cabe numa linha só. */}
         <div className="min-w-0">
           <p
-            className={`truncate font-medium ${isCancelled ? "text-slate-500 line-through" : "text-slate-900"}`}
+            className={`break-words font-medium sm:truncate ${isCancelled ? "text-slate-500 line-through" : "text-slate-900"}`}
           >
             {appointment.patientName}
           </p>
-          <p className="truncate text-sm text-slate-600">
+          <p className="text-sm text-slate-600 sm:truncate">
             {serviceName} <span aria-hidden>·</span> {professionalName}
           </p>
         </div>

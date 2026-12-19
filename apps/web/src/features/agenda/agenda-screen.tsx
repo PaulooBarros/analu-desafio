@@ -110,7 +110,11 @@ export function AgendaScreen({ api, now }: AgendaScreenProps) {
   );
 
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10">
+    // Com o aviso de falha aberto (fixo no pé da tela), a página ganha espaço embaixo: senão ele
+    // cobriria a última consulta, inclusive o ⋯ dela quando recebe o foco pelo teclado.
+    <main
+      className={`mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10 ${failedChange ? "pb-40 sm:pb-28" : ""}`}
+    >
       <WeekNavigation
         weekStart={weekStart}
         // Trocar de semana mantém o dia da semana (quarta → quarta), como em outras agendas.

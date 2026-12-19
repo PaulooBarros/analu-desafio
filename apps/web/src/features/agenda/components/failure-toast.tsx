@@ -21,24 +21,27 @@ export function FailureToast({ message, onRetry, onDismiss }: FailureToastProps)
       className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center p-4"
     >
       {message && (
-        <div className="pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-lg border border-rose-200 bg-white p-3 shadow-lg">
-          <p className="flex-1 text-sm text-slate-800">{message}</p>
-          <button
-            type="button"
-            onClick={onRetry}
-            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-teal-800 hover:bg-teal-50 active:bg-teal-100"
-          >
-            <RotateCcw aria-hidden className="size-4" />
-            Tentar de novo
-          </button>
-          <button
-            type="button"
-            onClick={onDismiss}
-            aria-label="Fechar aviso"
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 active:bg-slate-200"
-          >
-            <X aria-hidden className="size-4" />
-          </button>
+        // Celular: o texto em cima e os botões embaixo, à direita. A partir de sm: tudo numa linha.
+        <div className="pointer-events-auto flex w-full max-w-md flex-col gap-1 rounded-lg border border-rose-200 bg-white p-3 shadow-lg sm:flex-row sm:items-start sm:gap-3">
+          <p className="text-sm text-slate-800 sm:flex-1 sm:py-3">{message}</p>
+          <div className="flex justify-end gap-1">
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-teal-800 hover:bg-teal-50 active:bg-teal-100"
+            >
+              <RotateCcw aria-hidden className="size-4" />
+              Tentar de novo
+            </button>
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label="Fechar aviso"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 active:bg-slate-200"
+            >
+              <X aria-hidden className="size-4" />
+            </button>
+          </div>
         </div>
       )}
     </div>
