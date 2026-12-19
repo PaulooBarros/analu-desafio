@@ -22,7 +22,9 @@ import {
   findProfessionalWithClinic,
   findService,
   insertAppointment,
+  insertAuditEntry,
   listAppointmentsStartingBetween,
+  lockProfessional,
 } from "../db/queries";
 
 export interface AgendaDependencies {
@@ -89,9 +91,21 @@ export interface SlotRefused {
   reason: string;
 }
 
+/** Encaixe: quem marcou e por quê. Vai para a consulta e para o audit_log. */
+export interface Override {
+  reason: string;
+  createdBy: string;
+}
+
 export async function bookAppointment(
   { db, clock }: AgendaDependencies,
-  input: { professionalId: string; serviceId: string; patientName: string; startsAt: string },
+  input: {
+    professionalId: string;
+    serviceId: string;
+    patientName: string;
+    startsAt: string;
+    override?: Override;
+  },
 ): Promise<{ ok: true; appointment: Appointment } | NotFound | SlotRefused> {
   const context = await findProfessionalWithClinic(db, input.professionalId);
   if (!context) return notFound("profissional não encontrado");
@@ -116,18 +130,48 @@ export async function bookAppointment(
     startsAt: input.startsAt,
     durationMinutes: service.durationMinutes,
     now: clock.now(),
+    isOverride: input.override !== undefined,
   });
   if (!check.ok) {
     return { ok: false, error: "SLOT_REFUSED", code: check.code, reason: check.reason };
   }
 
   try {
-    const appointment = await insertAppointment(db, {
-      professionalId: input.professionalId,
-      serviceId: input.serviceId,
-      patientName: input.patientName,
-      startsAt: startsAt.toJSDate(),
-      endsAt: endsAt.toJSDate(),
+    // Consulta e registro de auditoria entram juntos ou nenhum entra: não pode existir
+    // encaixe sem o registro de quem fez e por quê.
+    const appointment = await db.transaction(async (tx) => {
+      // Sem esta trava, pedidos simultâneos para o mesmo horário esperavam uns pelos outros
+      // dentro da checagem da constraint, e o Postgres abortava alguns com deadlock (40P01),
+      // que virava erro 500. Com ela, cada pedido espera a vez; quem chega depois de uma
+      // marcação gravada recebe da constraint o 23P01 de sempre. Medição em docs/decisoes.md.
+      await lockProfessional(tx, input.professionalId);
+      const created = await insertAppointment(tx, {
+        professionalId: input.professionalId,
+        serviceId: input.serviceId,
+        patientName: input.patientName,
+        startsAt: startsAt.toJSDate(),
+        endsAt: endsAt.toJSDate(),
+        isOverride: input.override !== undefined,
+        overrideReason: input.override?.reason,
+        createdBy: input.override?.createdBy,
+      });
+      if (input.override) {
+        await insertAuditEntry(tx, {
+          occurredAt: DateTime.fromISO(clock.now()).toJSDate(),
+          actor: input.override.createdBy,
+          action: "appointment.override",
+          entityId: created.id,
+          // Sem o nome do paciente: o audit_log nunca muda, então um dado pessoal gravado aqui
+          // não poderia ser apagado depois. O entityId já liga o registro à consulta.
+          details: {
+            reason: input.override.reason,
+            professionalId: created.professionalId,
+            startsAt: created.startsAt,
+            endsAt: created.endsAt,
+          },
+        });
+      }
+      return created;
     });
     return { ok: true, appointment };
   } catch (error) {

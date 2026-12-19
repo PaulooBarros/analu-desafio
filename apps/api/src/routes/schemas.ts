@@ -93,6 +93,25 @@ export const AppointmentSchema = z
   })
   .openapi("Appointment");
 
+/**
+ * Encaixe: marca fora da antecedência, do horizonte, do expediente e dos bloqueios.
+ * Não há login nesta API, então quem fez (createdBy) vem no próprio pedido.
+ */
+const OverrideSchema = z
+  .object({
+    // trim antes do min: 5 espaços não contam como motivo.
+    reason: z
+      .string()
+      .trim()
+      .min(5)
+      .max(500)
+      .openapi({ example: "Paciente com dor aguda, encaixe autorizado pela Dra. Helena" }),
+    createdBy: z.string().trim().min(1).max(100).openapi({ example: "recepcao-ana" }),
+  })
+  .openapi("Override", {
+    description: "Encaixe. A sobreposição com outra consulta continua proibida (409).",
+  });
+
 export const BookAppointmentSchema = z
   .object({
     professionalId: z.string().min(1).openapi({ example: "prof-helena" }),
@@ -102,6 +121,7 @@ export const BookAppointmentSchema = z
     startsAt: z.iso
       .datetime({ offset: true })
       .openapi({ example: "2027-02-03T09:00:00-03:00", description: "Instante ISO com fuso" }),
+    override: OverrideSchema.optional(),
   })
   .openapi("BookAppointment");
 

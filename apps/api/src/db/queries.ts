@@ -10,8 +10,16 @@ import type {
   Weekday,
 } from "@analu/shared";
 import { and, asc, eq, gt, gte, lt, ne, or } from "drizzle-orm";
-import type { Db } from "./client";
-import { appointments, blocks, clinics, professionals, services, workingHours } from "./schema";
+import type { Db, DbOrTransaction, Transaction } from "./client";
+import {
+  appointments,
+  auditLog,
+  blocks,
+  clinics,
+  professionals,
+  services,
+  workingHours,
+} from "./schema";
 
 /** Profissional com a clínica dele, expedientes e bloqueios — tudo que o motor precisa. */
 export async function findProfessionalWithClinic(
@@ -96,18 +104,49 @@ export async function listAppointmentsStartingBetween(
   return rows.map(toAppointment);
 }
 
+/**
+ * Trava a linha da profissional até o fim da transação (SELECT ... FOR UPDATE). Outra transação
+ * que pedir a mesma trava espera esta terminar: marcações da mesma profissional gravam uma de
+ * cada vez.
+ */
+export async function lockProfessional(tx: Transaction, professionalId: string): Promise<void> {
+  await tx
+    .select({ id: professionals.id })
+    .from(professionals)
+    .where(eq(professionals.id, professionalId))
+    .for("update");
+}
+
 export async function insertAppointment(
-  db: Db,
+  db: DbOrTransaction,
   values: {
     professionalId: string;
     serviceId: string;
     patientName: string;
     startsAt: Date;
     endsAt: Date;
+    // Só o encaixe preenche estes três; nas outras marcações ficam com o padrão do banco.
+    isOverride?: boolean;
+    overrideReason?: string;
+    createdBy?: string;
   },
 ): Promise<Appointment> {
   const [row] = await db.insert(appointments).values(values).returning();
   return toAppointment(row!);
+}
+
+/** Grava uma linha em audit_log. Essa tabela só recebe insert: o registro nunca muda. */
+export async function insertAuditEntry(
+  db: DbOrTransaction,
+  entry: {
+    occurredAt: Date;
+    actor: string;
+    action: string;
+    entityId: string;
+    details: Record<string, unknown>;
+  },
+): Promise<void> {
+  await db.insert(auditLog).values(entry);
 }
 
 export async function findAppointmentById(db: Db, id: string): Promise<Appointment | null> {

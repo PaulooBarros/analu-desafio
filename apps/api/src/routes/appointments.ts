@@ -26,6 +26,9 @@ const bookRoute = createRoute({
   path: "/appointments",
   tags: ["Consultas"],
   summary: "Marca uma consulta (fica pendente de confirmação)",
+  description:
+    "Com `override`, é um encaixe: ignora antecedência, horizonte, expediente e bloqueios, " +
+    "grava quem fez e por quê na consulta e no audit_log. A sobreposição continua proibida (409).",
   request: {
     body: { content: { "application/json": { schema: BookAppointmentSchema } }, required: true },
   },
