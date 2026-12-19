@@ -1023,3 +1023,112 @@ de posicionamento.
   os 500 do RED.
 - Rodei os dois testes 5 vezes seguidas, sem falha. Eles não dependem de quem chega primeiro:
   em qualquer ordem, exatamente um entra.
+
+## Etapa F5 (parte 1) — Modal de remarcar
+
+Antes, escolher "Remarcar" no menu ⋯ não fazia nada. Agora abre um modal para escolher a nova
+data e hora. As outras partes da F5 (filtros na URL e confirmação de cancelar) ficam para depois.
+
+### Dependência nova: `@radix-ui/react-dialog`
+
+- **Por quê:** um modal acessível precisa de várias coisas:
+  - `role="dialog"` com título e descrição;
+  - foco preso dentro dele (o Tab não escapa para a página);
+  - Esc fecha;
+  - o resto da página fica inerte para o leitor de tela.
+
+  O Radix entrega tudo isso testado. O CLAUDE.md permite Radix Dialog nos modais, e ele está na
+  stack da Analu. A regra "feito do zero" vale só para o menu ⋯.
+
+- **Alternativa descartada:** o `<dialog>` nativo com `showModal()`. Ele faria quase tudo, mas o
+  jsdom não implementa o `showModal()`, então o modal não teria testes de componente.
+
+### A regra é uma função pura: `parseReschedule`
+
+- **O quê:** `parseReschedule({ date, time }, { now, zone, currentStartsAt })` devolve
+  `{ ok: true, startsAt }` (instante UTC) ou `{ ok: false, error }`. Fica em
+  `features/agenda/reschedule.ts`, com 11 testes.
+- **A data e a hora digitadas são do relógio da clínica**, não do navegador: o Luxon monta o
+  instante com `zone: "America/Sao_Paulo"`.
+  - 14:30 em São Paulo vira 17:30Z; o mesmo 14:30 em Manaus vira 18:30Z.
+  - Os testes passam com o processo em `TZ=Asia/Tokyo` e em `TZ=UTC`.
+- **Recusas, nesta ordem:**
+  1. falta data ou hora;
+  2. data que não existe (30/02);
+  3. hora que não existe no fuso por causa do horário de verão;
+  4. horário que já passou (começar em "agora" ou antes conta como passado, a mesma regra do
+     menu);
+  5. o mesmo horário que a consulta já tem.
+- **Horário de verão:** na entrada do horário de verão, o relógio pula (em Nova York, de 02:00
+  para 03:00). Quem digita 02:30 seria movido pelo Luxon para 03:30 sem avisar. Por isso a
+  função confere se a data e a hora do resultado ainda são as digitadas. São Paulo não tem
+  horário de verão desde 2019, mas a função recebe o fuso e o teste usa Nova York.
+- **O que fica para o servidor:** expediente e conflito com outra consulta. A API fake confere o
+  conflito e responde "horário já ocupado". A API real (B3) confere todas as regras do motor.
+
+### O modal
+
+- Abre com o nome do paciente no título e o horário atual na descrição, incluindo o fuso.
+- Os campos já vêm preenchidos com a data e a hora atuais: quase sempre se muda só uma das duas.
+- Campos nativos `type="date"` e `type="time"`: o celular abre o seletor do sistema.
+- O erro dos campos (da `parseReschedule`) e a recusa do servidor aparecem dentro do modal, num
+  `role="alert"`. O modal só fecha quando o servidor aceita.
+- Enquanto a resposta não chega, o botão vira "Remarcando…" e fica desabilitado, para não
+  mandar duas vezes.
+- O botão de fechar se chama **"Voltar"**, não "Cancelar": numa tela de consultas, "Cancelar"
+  seria confundido com cancelar a consulta.
+- Remarcar volta o status para "Aguardando confirmação" (regra da API fake desde a F2): o novo
+  horário precisa ser confirmado.
+
+### Foco: abrir, fechar e quando o ⋯ some
+
+- **Ao abrir**, o Radix leva o foco ao primeiro campo (a data).
+- **Ao fechar**, o foco deveria voltar ao ⋯ que abriu o modal. Mas o Radix só devolve o foco ao
+  `Dialog.Trigger`, e aqui quem abre é um item do menu, que já fechou.
+  - **Solução:** o modal guarda quem tinha o foco quando abriu (`onOpenAutoFocus`: é o ⋯, porque
+    o menu devolve o foco a ele antes de avisar a escolha) e devolve no `onCloseAutoFocus`.
+  - Sem isso, o foco ia para o `body`. Tirar essa linha derruba 4 testes.
+- **Quando a consulta muda de dia**, ela sai da lista, e o ⋯ dela some junto.
+  - Esse bug apareceu no navegador de verdade, não no jsdom: o primeiro teste remarcava para o
+    mesmo dia.
+  - **Solução:** se o ⋯ não está mais na página (`isConnected` falso), o foco vai para o título do
+    dia (`h2` com `tabIndex={-1}`).
+  - Um aviso aparece acima da lista: "Consulta de X remarcada para segunda-feira, 21 de dezembro,
+    às 09:00." Sem ele, a consulta simplesmente sumiria da tela.
+  - O aviso fica numa região `aria-live="polite"` que está sempre na página. Assim o leitor de
+    tela anuncia o texto quando ele aparece. Uma região criada já com o texto nem sempre é
+    anunciada.
+  - O aviso fica até a próxima ação do menu.
+
+### Mutation e cache
+
+- `useReschedule` chama `api.reschedule` e, na resposta, troca a consulta no cache, como o
+  `useUpdateStatus`. Os dois ficam em `use-appointment-mutations.ts`, que antes se chamava
+  `use-update-status.ts`, e dividem a função que mexe no cache.
+- **Consulta que vai para outra semana:**
+  - Ela continua guardada na lista da semana antiga, mas com a data nova. O filtro por dia já a
+    tira da tela, e a contagem da faixa só conta os dias daquela semana.
+  - A semana nova busca os dados de novo quando é aberta, porque os dados guardados contam como
+    antigos (`staleTime` 0), e aí a consulta aparece lá.
+  - Conferido no navegador: remarquei da segunda 14 para a segunda 21. A segunda 14 foi de 7
+    para 6 consultas, e a consulta apareceu na segunda 21.
+- A versão otimista, que muda a tela antes da resposta, é a F6.
+
+### Testes
+
+- 11 testes da `parseReschedule`: conversão de fuso (São Paulo e Manaus), campos vazios, data
+  inválida, passado (um minuto antes, exatamente agora, um minuto depois), mesmo horário,
+  horário de verão em Nova York e hora com segundos.
+- 8 testes do `RescheduleDialog`:
+  - título e descrição, e campos preenchidos;
+  - foco no primeiro campo;
+  - envio em UTC;
+  - erro de passado sem envio;
+  - erro do servidor;
+  - botão desabilitado enquanto salva;
+  - Esc e "Voltar" devolvendo o foco a quem abriu.
+- 4 testes novos na tela:
+  - remarcar no mesmo dia, com a lista em ordem e o foco no ⋯;
+  - remarcar para outro dia, com contagens, aviso e foco no título;
+  - recusa do servidor com o modal aberto;
+  - fechar sem salvar.

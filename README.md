@@ -98,7 +98,8 @@ de consultas. Datas e horas sempre no fuso da clínica (São Paulo), seja qual f
 Cada consulta tem um menu de ações **⋯** feito do zero (sem lib de dropdown), no padrão Menu
 Button do W3C: dá para usar só com o teclado (↓/↑ pulam as ações indisponíveis, Esc fecha e
 devolve o foco), as ações indisponíveis mostram o motivo, e o menu vira para cima quando não cabe
-embaixo. Escolher uma ação muda o status da consulta na tela.
+embaixo. Escolher uma ação muda o status da consulta na tela. **Remarcar** abre um modal para
+escolher a nova data e o horário, sempre no fuso da clínica.
 
 Por enquanto o front usa uma **API fake** em memória (`apps/web/src/lib/fake-api`): dados
 fictícios gerados com seed, latência de 200–800 ms e **15% de falha** por chamada, para mostrar
